@@ -1,0 +1,832 @@
+"use client";
+
+import { defineComponent, useIsStreaming, useTriggerAction } from "@openuidev/react-lang";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { z } from "zod";
+import {
+  averages,
+  categorySeries,
+  completeMonths,
+  detectSubscriptions,
+  lastDate,
+  merchantsIn,
+  monthLabel,
+  months as allMonths,
+  summarize,
+} from "../finance/analytics";
+import { categoryMeta } from "../finance/categories";
+import { fmtDate, fmtPct } from "../finance/format";
+import { Bars, LineChart, Sparkline, squarify } from "./charts";
+import { useFinance, useMoney } from "./context";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type El<P> = { type: "element"; props: P } | null | undefined;
+const propsOf = <P,>(list: unknown): P[] =>
+  (Array.isArray(list) ? list : [])
+    .filter((x): x is { type: "element"; props: P } => !!x && typeof x === "object" && (x as any).type === "element")
+    .map((x) => x.props);
+const num = (v: unknown, d = 0) => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v.trim() && Number.isFinite(Number(v)) ? Number(v) : d);
+
+function useAsk() {
+  const trigger = useTriggerAction();
+  const streaming = useIsStreaming();
+  return (msg: string) => {
+    if (!streaming) void trigger(msg);
+  };
+}
+
+function resolveMonth(ds: ReturnType<typeof useFinance>["ds"], m: unknown): string {
+  const ms = allMonths(ds);
+  if (typeof m === "string" && ms.includes(m)) return m;
+  return completeMonths(ds).at(-1) ?? ms.at(-1) ?? "";
+}
+
+/* ===================== Data-only children ===================== */
+
+export const Kpi = defineComponent({
+  name: "Kpi",
+  description: "One headline number inside Kpis. value is preformatted text (\"$4,823\", \"+198%\"). tone colors it: good, bad or neutral.",
+  props: z.object({
+    label: z.string(),
+    value: z.string(),
+    note: z.string().optional(),
+    tone: z.enum(["good", "bad", "neutral"]).optional(),
+  }),
+  component: () => null,
+});
+
+export const Suggest = defineComponent({
+  name: "Suggest",
+  description: "A subscription you recommend cancelling, inside SubscriptionAudit. name must match a subscription name from the data exactly.",
+  props: z.object({ name: z.string(), reason: z.string() }),
+  component: () => null,
+});
+
+export const Item = defineComponent({
+  name: "Item",
+  description: "One line of a receipt inside BillSplit. price is the line total before tax/tip, as a number.",
+  props: z.object({ name: z.string(), price: z.number(), qty: z.number().optional() }),
+  component: () => null,
+});
+
+export const Envelope = defineComponent({
+  name: "Envelope",
+  description: "One budget category inside BudgetPlanner. category should match a spending category from the data (e.g. \"Dining\"); \"Savings\" is allowed. planned is the monthly amount as a number.",
+  props: z.object({ category: z.string(), planned: z.number() }),
+  component: () => null,
+});
+
+export const Step = defineComponent({
+  name: "Step",
+  description: "A follow-up chip inside NextSteps. label is 2–5 words; prompt is the full question sent when tapped.",
+  props: z.object({ label: z.string(), prompt: z.string() }),
+  component: () => null,
+});
+
+/* ===================== Blocks ===================== */
+
+export const Kpis = defineComponent({
+  name: "Kpis",
+  description: "A row of 2–4 headline numbers. Put it near the top of a screen.",
+  props: z.object({ items: z.array(Kpi.ref) }),
+  component: ({ props }) => {
+    const items = propsOf<{ label: string; value: string; note?: string; tone?: string }>(props.items);
+    return (
+      <div className="vi-kpis" style={{ ["--n" as any]: Math.max(items.length, 1) }}>
+        {items.map((k, i) => (
+          <div key={i} className={`vi-kpi tone-${k.tone ?? "neutral"}`}>
+            <div className="vi-kpi-label">{k.label}</div>
+            <div className="vi-kpi-value">{k.value}</div>
+            {k.note && <div className="vi-kpi-note">{k.note}</div>}
+          </div>
+        ))}
+      </div>
+    );
+  },
+});
+
+export const Insight = defineComponent({
+  name: "Insight",
+  description: "A short highlighted finding or recommendation: title ≤ 8 words, body 1–2 sentences with concrete numbers. tone: info (neutral), good (positive), warn (needs attention).",
+  props: z.object({
+    title: z.string(),
+    body: z.string(),
+    tone: z.enum(["info", "good", "warn"]).optional(),
+  }),
+  component: ({ props }) => (
+    <div className={`vi-insight tone-${props.tone ?? "info"}`}>
+      <div className="vi-insight-icon">{props.tone === "warn" ? "!" : props.tone === "good" ? "✓" : "i"}</div>
+      <div>
+        <div className="vi-insight-title">{props.title}</div>
+        <div className="vi-insight-body">{props.body}</div>
+      </div>
+    </div>
+  ),
+});
+
+export const NextSteps = defineComponent({
+  name: "NextSteps",
+  description: "2–4 tappable follow-up questions. End almost every screen with it.",
+  props: z.object({ steps: z.array(Step.ref) }),
+  component: ({ props }) => {
+    const ask = useAsk();
+    const steps = propsOf<{ label: string; prompt: string }>(props.steps);
+    return (
+      <div className="vi-next">
+        {steps.map((s, i) => (
+          <button key={i} type="button" className="vi-chip" onClick={() => ask(s.prompt || s.label)}>
+            {s.label} <span aria-hidden>→</span>
+          </button>
+        ))}
+      </div>
+    );
+  },
+});
+
+/* ---------- SpendingMap ---------- */
+
+export const SpendingMap = defineComponent({
+  name: "SpendingMap",
+  description:
+    "Interactive treemap of where money went in one month, drawn from the user's real transactions (you don't pass amounts). month is \"YYYY-MM\" (omit for the latest full month). focus pre-selects a category. The user can switch months and tap a category to see merchants and its trend.",
+  props: z.object({ month: z.string().optional(), focus: z.string().optional() }),
+  component: ({ props }) => {
+    const { ds } = useFinance();
+    const money = useMoney();
+    const ask = useAsk();
+    const ms = allMonths(ds);
+    const [month, setMonth] = useState(() => resolveMonth(ds, props.month));
+    useEffect(() => setMonth(resolveMonth(ds, props.month)), [props.month, ds]);
+    const sums = useMemo(() => summarize(ds), [ds]);
+    const cur = sums.find((s) => s.month === month);
+    const prev = sums[sums.findIndex((s) => s.month === month) - 1];
+    const cats = Object.entries(cur?.byCategory ?? {}).sort((a, b) => b[1] - a[1]);
+    const [sel, setSel] = useState<string | null>(null);
+    const selected = sel ?? (typeof props.focus === "string" && cur?.byCategory[props.focus] ? props.focus : cats[0]?.[0] ?? null);
+    const rects = squarify(cats.map(([k, v]) => ({ key: k, value: v, color: categoryMeta(k).color })), 100, 100);
+    const partial = !completeMonths(ds).includes(month);
+    const selAmt = selected ? cur?.byCategory[selected] ?? 0 : 0;
+    const selPrev = selected ? prev?.byCategory[selected] ?? 0 : 0;
+    const change = selPrev ? ((selAmt - selPrev) / selPrev) * 100 : 0;
+    const series = selected ? categorySeries(ds, selected) : [];
+    const merchants = selected ? merchantsIn(ds, month, selected).slice(0, 6) : [];
+    const totalChange = prev?.spend ? ((cur!.spend - prev.spend) / prev.spend) * 100 : 0;
+
+    return (
+      <section className="vi-card vi-span-2">
+        <header className="vi-card-head">
+          <div>
+            <div className="vi-eyebrow">Where your money went</div>
+            <div className="vi-big">
+              {money(cur?.spend ?? 0, { cents: false })}
+              {prev && !partial && (
+                <span className={`vi-delta ${totalChange > 0 ? "up" : "down"}`}>{fmtPct(totalChange)} vs {monthLabel(prev.month)}</span>
+              )}
+              {partial && <span className="vi-delta">so far · through {fmtDate(lastDate(ds))}</span>}
+            </div>
+          </div>
+          <div className="vi-seg">
+            {ms.slice(-6).map((m) => (
+              <button key={m} type="button" className={m === month ? "is-on" : ""} onClick={() => { setMonth(m); setSel(null); }}>
+                {monthLabel(m)}
+              </button>
+            ))}
+          </div>
+        </header>
+        <div className="vi-map-wrap">
+          <div className="vi-treemap">
+            {rects.map((r) => {
+              const meta = categoryMeta(r.key);
+              const big = r.w * r.h > 220;
+              return (
+                <button
+                  key={r.key}
+                  type="button"
+                  className={`vi-tile ${selected === r.key ? "is-sel" : ""}`}
+                  style={{ left: `${r.x}%`, top: `${r.y}%`, width: `${r.w}%`, height: `${r.h}%`, ["--c" as any]: meta.color }}
+                  onClick={() => setSel(r.key)}
+                  title={`${r.key} · ${money(r.value)}`}
+                >
+                  {r.w * r.h > 60 && (
+                    <span className="vi-tile-in">
+                      <span className="vi-tile-name">{big && <em>{meta.emoji}</em>}{r.key}</span>
+                      <span className="vi-tile-amt">{money(r.value, { cents: false })}</span>
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          {selected && (
+            <aside className="vi-map-side">
+              <div className="vi-side-title">
+                <span className="vi-dot" style={{ background: categoryMeta(selected).color }} />
+                {selected}
+              </div>
+              <div className="vi-big sm">{money(selAmt)}</div>
+              {prev && selPrev > 0 && (
+                <div className={`vi-delta ${change > 0 ? "up" : "down"}`}>{fmtPct(change)} vs {monthLabel(prev.month)} ({money(selPrev, { cents: false })})</div>
+              )}
+              <Sparkline values={series.map((s) => s.amount)} color={categoryMeta(selected).color} width={220} height={40} />
+              <div className="vi-muted xs">{series.map((s) => monthLabel(s.month)).join(" · ")}</div>
+              <ul className="vi-merchants">
+                {merchants.map((m) => (
+                  <li key={m.name}>
+                    <span>{m.name}<small>{m.count}×</small></span>
+                    <b>{money(m.amount)}</b>
+                  </li>
+                ))}
+              </ul>
+              <div className="vi-row-btns">
+                <button type="button" className="vi-btn" onClick={() => ask(`Why did my ${selected} spending change in ${monthLabel(month, "long")}?`)}>Why?</button>
+                <button type="button" className="vi-btn ghost" onClick={() => ask(`Help me cut back on ${selected}`)}>Cut back</button>
+              </div>
+            </aside>
+          )}
+        </div>
+      </section>
+    );
+  },
+});
+
+/* ---------- Trend ---------- */
+
+export const Trend = defineComponent({
+  name: "Trend",
+  description:
+    "Monthly bar chart from the user's real data with an average line. metric: \"spend\", \"income\", \"net\" (income − spend) or a category name like \"Dining\". months: how many recent months (default 6). title is optional.",
+  props: z.object({ metric: z.string(), months: z.number().optional(), title: z.string().optional() }),
+  component: ({ props }) => {
+    const { ds } = useFinance();
+    const money = useMoney();
+    const sums = summarize(ds).slice(-(num(props.months, 6) || 6));
+    const complete = new Set(completeMonths(ds));
+    const metric = String(props.metric ?? "spend");
+    const val = (s: (typeof sums)[number]) =>
+      metric === "spend" ? s.spend : metric === "income" ? s.income : metric === "net" ? s.income - s.spend : s.byCategory[metric] ?? 0;
+    const data = sums.map((s) => ({ label: monthLabel(s.month), value: Math.max(val(s), 0), partial: !complete.has(s.month) }));
+    const [pick, setPick] = useState<number | null>(null);
+    const chosen = pick !== null ? sums[pick] : null;
+    const color = ["spend", "income", "net"].includes(metric) ? (metric === "income" ? "var(--vi-good)" : "var(--vi-accent)") : categoryMeta(metric).color;
+    const top = chosen
+      ? Object.entries(chosen.byCategory).filter(([k]) => ["spend", "net", "income"].includes(metric) || k === metric).sort((a, b) => b[1] - a[1]).slice(0, 4)
+      : [];
+    return (
+      <section className="vi-card">
+        <header className="vi-card-head">
+          <div>
+            <div className="vi-eyebrow">{props.title ?? `${metric[0].toUpperCase()}${metric.slice(1)} by month`}</div>
+          </div>
+        </header>
+        <Bars data={data} format={(n) => money(n, { cents: false })} color={color} highlight={pick ?? undefined} onSelect={setPick} />
+        {data.some((d) => d.partial) && <div className="vi-muted xs">* month in progress</div>}
+        {chosen && (
+          <div className="vi-trend-pick">
+            <b>{monthLabel(chosen.month, "long")}</b>
+            {top.map(([k, v]) => (
+              <span key={k}><i className="vi-dot" style={{ background: categoryMeta(k).color }} />{k} {money(v, { cents: false })}</span>
+            ))}
+          </div>
+        )}
+      </section>
+    );
+  },
+});
+
+/* ---------- Transactions ---------- */
+
+export const Transactions = defineComponent({
+  name: "Transactions",
+  description:
+    "Searchable list of the user's real transactions. Optional filters: category (e.g. \"Dining\"), search (merchant text), month (\"YYYY-MM\"), limit (default 25).",
+  props: z.object({
+    category: z.string().optional(),
+    search: z.string().optional(),
+    month: z.string().optional(),
+    limit: z.number().optional(),
+  }),
+  component: ({ props }) => {
+    const { ds } = useFinance();
+    const money = useMoney();
+    const [q, setQ] = useState(props.search ?? "");
+    useEffect(() => setQ(props.search ?? ""), [props.search]);
+    const rows = ds.txns
+      .filter((t) => (!props.category || t.category.toLowerCase() === String(props.category).toLowerCase()))
+      .filter((t) => (!props.month || t.date.startsWith(String(props.month))))
+      .filter((t) => (!q || t.merchant.toLowerCase().includes(q.toLowerCase())))
+      .slice()
+      .reverse();
+    const limit = num(props.limit, 25) || 25;
+    const [showAll, setShowAll] = useState(false);
+    const shown = showAll ? rows : rows.slice(0, limit);
+    const total = rows.reduce((a, t) => a + t.amount, 0);
+    return (
+      <section className="vi-card">
+        <header className="vi-card-head">
+          <div>
+            <div className="vi-eyebrow">
+              {[props.category, props.month ? monthLabel(String(props.month), "long") : null].filter(Boolean).join(" · ") || "Transactions"}
+            </div>
+            <div className="vi-big sm">{money(total)} <span className="vi-muted xs">{rows.length} transactions</span></div>
+          </div>
+          <input className="vi-search" placeholder="Search merchant…" value={q} onChange={(e) => setQ(e.target.value)} />
+        </header>
+        <ul className="vi-txns">
+          {shown.map((t) => (
+            <li key={t.id}>
+              <span className="vi-txn-ico" style={{ background: categoryMeta(t.category).color }}>{categoryMeta(t.category).emoji}</span>
+              <span className="vi-txn-main">
+                <b>{t.merchant}</b>
+                <small>{fmtDate(t.date)} · {t.category}</small>
+              </span>
+              <span className={`vi-txn-amt ${t.amount > 0 ? "in" : ""}`}>{money(t.amount, { sign: true, cents: true })}</span>
+            </li>
+          ))}
+        </ul>
+        {rows.length > limit && (
+          <button type="button" className="vi-btn ghost wide" onClick={() => setShowAll((s) => !s)}>
+            {showAll ? "Show less" : `Show all ${rows.length}`}
+          </button>
+        )}
+      </section>
+    );
+  },
+});
+
+/* ---------- AffordabilityCheck ---------- */
+
+const TERMS = [1, 3, 6, 12, 24, 36];
+
+export const AffordabilityCheck = defineComponent({
+  name: "AffordabilityCheck",
+  description:
+    "\"Can I afford X?\" simulator. Uses the user's real balance and average monthly income/spend. item: what they want to buy; price: full price as a number. months: 1 = pay in full now, or 3/6/12/24/36 for installments (default 1). downPct: % paid upfront (default 0, ignored when months is 1). apr: yearly interest % (default 0). The user moves sliders and sees monthly cost, balance projection and a verdict.",
+  props: z.object({
+    item: z.string(),
+    price: z.number(),
+    months: z.number().optional(),
+    downPct: z.number().optional(),
+    apr: z.number().optional(),
+  }),
+  component: ({ props }) => {
+    const { ds } = useFinance();
+    const money = useMoney();
+    const ask = useAsk();
+    const avg = averages(ds);
+    const price = Math.max(num(props.price, 0), 0);
+    const initialTerm = TERMS.includes(num(props.months, 1)) ? num(props.months, 1) : 1;
+    const [term, setTerm] = useState(initialTerm);
+    const [down, setDown] = useState(Math.min(Math.max(num(props.downPct, 0), 0), 100));
+    const [apr, setApr] = useState(Math.min(Math.max(num(props.apr, 0), 0), 36));
+    useEffect(() => {
+      setTerm(initialTerm);
+      setDown(Math.min(Math.max(num(props.downPct, 0), 0), 100));
+      setApr(Math.min(Math.max(num(props.apr, 0), 0), 36));
+    }, [initialTerm, props.downPct, props.apr]);
+
+    const upfront = term === 1 ? price : (price * down) / 100;
+    const principal = price - upfront;
+    const r = apr / 100 / 12;
+    const n = term === 1 ? 0 : term;
+    const payment = n === 0 ? 0 : r > 0 ? (principal * r) / (1 - Math.pow(1 + r, -n)) : principal / n;
+    const interest = n === 0 ? 0 : payment * n - principal;
+    const free = avg.free;
+    const share = free > 0 ? payment / free : payment > 0 ? 9 : 0;
+    const cushion = Math.round(avg.spend * 3);
+    const horizon = 12;
+    const base: number[] = [];
+    const withBuy: number[] = [];
+    let b0 = ds.balance;
+    let b1 = ds.balance - upfront;
+    for (let i = 0; i <= horizon; i++) {
+      base.push(Math.round(b0));
+      withBuy.push(Math.round(b1));
+      b0 += free;
+      b1 += free - (i < n ? payment : 0);
+    }
+    const minBal = Math.min(...withBuy);
+    const verdict =
+      minBal < 0 || share > 0.6 ? "risky" : minBal < cushion || share > 0.3 ? "tight" : "comfortable";
+    const verdictText = {
+      comfortable: "Comfortable",
+      tight: "Doable, but tight",
+      risky: "Risky right now",
+    }[verdict];
+    const why =
+      verdict === "comfortable"
+        ? `You keep ${money(minBal, { cents: false })} in the bank — above your 3-month cushion of ${money(cushion, { cents: false })}.`
+        : minBal < cushion
+          ? `Your balance dips to ${money(minBal, { cents: false })}, below a 3-month cushion of ${money(cushion, { cents: false })}.`
+          : `The payment eats ${Math.round(share * 100)}% of the ${money(free, { cents: false })} you usually have left each month.`;
+    const now = new Date(lastDate(ds));
+    const labels = Array.from({ length: horizon + 1 }, (_, i) =>
+      new Date(now.getFullYear(), now.getMonth() + i, 1).toLocaleString("en-US", { month: "short" }),
+    );
+    return (
+      <section className="vi-card vi-span-2">
+        <header className="vi-card-head">
+          <div>
+            <div className="vi-eyebrow">Can you afford it?</div>
+            <div className="vi-big">{props.item} <span className="vi-muted">{money(price, { cents: false })}</span></div>
+          </div>
+          <div className={`vi-verdict v-${verdict}`}>
+            <span>{verdictText}</span>
+          </div>
+        </header>
+        <div className="vi-afford">
+          <div className="vi-controls">
+            <label className="vi-field">
+              <span>How to pay</span>
+              <div className="vi-seg">
+                {TERMS.map((t) => (
+                  <button key={t} type="button" className={t === term ? "is-on" : ""} onClick={() => setTerm(t)}>
+                    {t === 1 ? "Pay now" : `${t} mo`}
+                  </button>
+                ))}
+              </div>
+            </label>
+            {term !== 1 && (
+              <>
+                <label className="vi-field">
+                  <span>Down payment <b>{down}% · {money(upfront, { cents: false })}</b></span>
+                  <input type="range" min={0} max={90} step={5} value={down} onChange={(e) => setDown(Number(e.target.value))} />
+                </label>
+                <label className="vi-field">
+                  <span>Interest (APR) <b>{apr}%</b></span>
+                  <input type="range" min={0} max={36} step={0.5} value={apr} onChange={(e) => setApr(Number(e.target.value))} />
+                </label>
+              </>
+            )}
+            <div className="vi-afford-stats">
+              <div><small>Upfront</small><b>{money(upfront, { cents: false })}</b></div>
+              <div><small>Monthly</small><b>{payment ? money(payment) : "—"}</b></div>
+              <div><small>Interest</small><b>{interest > 0.5 ? money(interest, { cents: false }) : "—"}</b></div>
+              <div><small>Of your spare cash</small><b className={share > 0.3 ? "bad" : ""}>{payment ? `${Math.round(share * 100)}%` : "—"}</b></div>
+            </div>
+            <p className="vi-why">{why}</p>
+          </div>
+          <div className="vi-afford-chart">
+            <LineChart
+              labels={labels}
+              format={(v) => money(v, { cents: false })}
+              floor={{ value: cushion, label: "3-month cushion" }}
+              series={[
+                { name: "Without it", values: base, color: "var(--vi-muted-strong)", dashed: true },
+                { name: `With ${props.item}`, values: withBuy, color: verdict === "risky" ? "var(--vi-danger)" : verdict === "tight" ? "var(--vi-warn)" : "var(--vi-good)" },
+              ]}
+            />
+            <div className="vi-muted xs">
+              Based on {money(avg.income, { cents: false })}/mo income and {money(avg.spend, { cents: false })}/mo spending ({avg.basis.map((m) => monthLabel(m)).join(", ")}).
+            </div>
+          </div>
+        </div>
+        <div className="vi-row-btns">
+          <button type="button" className="vi-btn" onClick={() => ask(`Make a plan to save for the ${props.item} (${money(price, { cents: false })}) in cash instead of financing it`)}>
+            Save up for it instead
+          </button>
+          <button type="button" className="vi-btn ghost" onClick={() => ask(`Where could I cut spending to afford the ${props.item} sooner?`)}>
+            Find money for it
+          </button>
+        </div>
+      </section>
+    );
+  },
+});
+
+/* ---------- SubscriptionAudit ---------- */
+
+export const SubscriptionAudit = defineComponent({
+  name: "SubscriptionAudit",
+  description:
+    "Every recurring charge detected in the user's data, grouped by type with overlaps flagged, each with a keep/cancel toggle and a live savings total. suggestions: Suggest(name, reason) for the ones you recommend cancelling (pre-toggled to cancel). note: optional one-line summary.",
+  props: z.object({ suggestions: z.array(Suggest.ref), note: z.string().optional() }),
+  component: ({ props }) => {
+    const { ds } = useFinance();
+    const money = useMoney();
+    const ask = useAsk();
+    const subs = useMemo(() => detectSubscriptions(ds), [ds]);
+    const suggestions = propsOf<{ name: string; reason: string }>(props.suggestions);
+    const reasonFor = (name: string) =>
+      suggestions.find((s) => s.name && (s.name.toLowerCase() === name.toLowerCase() || name.toLowerCase().includes(s.name.toLowerCase())))?.reason;
+    const suggestedKey = suggestions.map((s) => s.name).join("|");
+    const [cancel, setCancel] = useState<Set<string>>(new Set());
+    const touched = useRef(false);
+    useEffect(() => {
+      if (touched.current) return;
+      setCancel(new Set(subs.filter((s) => reasonFor(s.name)).map((s) => s.name)));
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [suggestedKey, subs]);
+    const kinds = new Map<string, typeof subs>();
+    for (const s of subs) kinds.set(s.kind, [...(kinds.get(s.kind) ?? []), s]);
+    const total = subs.reduce((a, s) => a + s.amount, 0);
+    const saving = subs.filter((s) => cancel.has(s.name)).reduce((a, s) => a + s.amount, 0);
+    const toggle = (name: string) => {
+      touched.current = true;
+      setCancel((prev) => {
+        const next = new Set(prev);
+        if (next.has(name)) next.delete(name);
+        else next.add(name);
+        return next;
+      });
+    };
+    const groups = [...kinds.entries()].sort((a, b) => b[1].length - a[1].length);
+    return (
+      <section className="vi-card vi-span-2">
+        <header className="vi-card-head">
+          <div>
+            <div className="vi-eyebrow">Recurring charges</div>
+            <div className="vi-big">{money(total)}<span className="vi-muted">/mo · {subs.length} services · {money(total * 12, { cents: false })}/yr</span></div>
+            {props.note && <div className="vi-muted">{props.note}</div>}
+          </div>
+        </header>
+        <div className="vi-subs">
+          {groups.map(([kind, list]) => (
+            <div key={kind} className="vi-sub-group">
+              <div className="vi-sub-kind">
+                {kind}
+                {list.length > 1 && kind !== "Other" && <span className="vi-tag warn">{list.length} overlapping</span>}
+              </div>
+              {list.map((s) => {
+                const off = cancel.has(s.name);
+                const reason = reasonFor(s.name);
+                return (
+                  <button key={s.name} type="button" className={`vi-sub ${off ? "is-off" : ""}`} onClick={() => toggle(s.name)}>
+                    <span className="vi-sub-logo">{s.name[0]}</span>
+                    <span className="vi-sub-main">
+                      <b>{s.name}</b>
+                      <small>{reason ? <span className="vi-tag">Suggested</span> : null}{reason ?? `Charged ${s.months} months in a row · last ${fmtDate(s.lastCharge)}`}</small>
+                    </span>
+                    <span className="vi-sub-amt">{money(s.amount)}</span>
+                    <span className={`vi-switch ${off ? "" : "on"}`} aria-label={off ? "Cancel" : "Keep"}><i /></span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+        <div className="vi-sticky">
+          <div>
+            <div className="vi-muted xs">Cancelling {cancel.size} of {subs.length}</div>
+            <div className="vi-big sm good">Save {money(saving)}/mo · {money(saving * 12, { cents: false })}/yr</div>
+          </div>
+          <button
+            type="button"
+            className="vi-btn"
+            disabled={!cancel.size}
+            onClick={() => ask(`Walk me through cancelling ${[...cancel].join(", ")}`)}
+          >
+            Help me cancel {cancel.size || ""}
+          </button>
+        </div>
+      </section>
+    );
+  },
+});
+
+/* ---------- BillSplit ---------- */
+
+const AVATAR_COLORS = ["#6C5CE7", "#00B894", "#E17055", "#0984E3", "#E84393", "#FDCB6E", "#00CEC9", "#636E72"];
+
+export const BillSplit = defineComponent({
+  name: "BillSplit",
+  description:
+    "Split a receipt between people. title: place or occasion. items: Item(name, price, qty?) for each receipt line (prices are line totals, before tax/tip). people: names; put \"You\" first. taxPct and tipPct are percentages (default 0 and 0). paidBy: who paid (default first person). The user taps names on each line to assign who had what; shared lines split evenly.",
+  props: z.object({
+    title: z.string(),
+    items: z.array(Item.ref),
+    people: z.array(z.string()),
+    taxPct: z.number().optional(),
+    tipPct: z.number().optional(),
+    paidBy: z.string().optional(),
+  }),
+  component: ({ props }) => {
+    const money = useMoney();
+    const { toast } = useFinance();
+    const items = propsOf<{ name: string; price: number; qty?: number }>(props.items).filter((i) => i.name);
+    const people = (Array.isArray(props.people) ? props.people : []).filter(Boolean).map(String);
+    const payer = props.paidBy && people.includes(props.paidBy) ? props.paidBy : people[0];
+    const [assign, setAssign] = useState<Record<number, string[]>>({});
+    const [tip, setTip] = useState(num(props.tipPct, 0));
+    useEffect(() => setTip(num(props.tipPct, 0)), [props.tipPct]);
+    const taxPct = num(props.taxPct, 0);
+    const whoFor = (i: number) => assign[i] ?? people;
+    const toggle = (i: number, p: string) =>
+      setAssign((a) => {
+        const cur = a[i] ?? people;
+        const next = cur.includes(p) ? cur.filter((x) => x !== p) : [...cur, p];
+        return { ...a, [i]: next.length ? next : cur };
+      });
+    const subtotal = items.reduce((a, i) => a + num(i.price), 0);
+    const mult = 1 + taxPct / 100 + tip / 100;
+    const owed: Record<string, number> = Object.fromEntries(people.map((p) => [p, 0]));
+    items.forEach((it, i) => {
+      const w = whoFor(i);
+      for (const p of w) owed[p] = (owed[p] ?? 0) + (num(it.price) / w.length) * mult;
+    });
+    const total = subtotal * mult;
+    const requestText = people
+      .filter((p) => p !== payer)
+      .map((p) => `${p}: ${money(owed[p] ?? 0, { cents: true })}`)
+      .join("\n");
+    return (
+      <section className="vi-card vi-span-2">
+        <header className="vi-card-head">
+          <div>
+            <div className="vi-eyebrow">Split the bill</div>
+            <div className="vi-big">{props.title} <span className="vi-muted">{money(total, { cents: true })}</span></div>
+          </div>
+          <div className="vi-seg">
+            {[0, 10, 15, 18, 20].map((t) => (
+              <button key={t} type="button" className={t === tip ? "is-on" : ""} onClick={() => setTip(t)}>
+                {t ? `${t}% tip` : "No tip"}
+              </button>
+            ))}
+          </div>
+        </header>
+        <div className="vi-split">
+          <ul className="vi-items">
+            {items.map((it, i) => {
+              const w = whoFor(i);
+              return (
+                <li key={i}>
+                  <div className="vi-item-top">
+                    <span>{it.qty && it.qty > 1 ? `${it.qty}× ` : ""}{it.name}</span>
+                    <b>{money(num(it.price), { cents: true })}</b>
+                  </div>
+                  <div className="vi-item-people">
+                    {people.map((p, pi) => (
+                      <button
+                        key={p}
+                        type="button"
+                        className={`vi-av ${w.includes(p) ? "on" : ""}`}
+                        style={{ ["--c" as any]: AVATAR_COLORS[pi % AVATAR_COLORS.length] }}
+                        onClick={() => toggle(i, p)}
+                        title={p}
+                      >
+                        {p.slice(0, 2)}
+                      </button>
+                    ))}
+                    <small className="vi-muted">{w.length === people.length ? "shared by all" : w.length === 1 ? w[0] : `${w.length} people`}</small>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="vi-owed">
+            <div className="vi-muted xs">Subtotal {money(subtotal, { cents: true })}{taxPct ? ` · tax ${taxPct}%` : ""}{tip ? ` · tip ${tip}%` : ""}</div>
+            {people.map((p, pi) => (
+              <div key={p} className="vi-owed-row">
+                <span className="vi-av on" style={{ ["--c" as any]: AVATAR_COLORS[pi % AVATAR_COLORS.length] }}>{p.slice(0, 2)}</span>
+                <span className="vi-owed-name">{p}{p === payer && <small> paid</small>}</span>
+                <b>{money(owed[p] ?? 0, { cents: true })}</b>
+              </div>
+            ))}
+            <button
+              type="button"
+              className="vi-btn wide"
+              onClick={() => {
+                const text = `${props.title} — ${payer} paid ${money(total, { cents: true })}\n${requestText}`;
+                try {
+                  void navigator.clipboard?.writeText(text);
+                  toast("Payment requests copied");
+                } catch {
+                  toast("Couldn't copy");
+                }
+              }}
+            >
+              Copy payment requests
+            </button>
+          </div>
+        </div>
+      </section>
+    );
+  },
+});
+
+/* ---------- BudgetPlanner ---------- */
+
+export const BudgetPlanner = defineComponent({
+  name: "BudgetPlanner",
+  description:
+    "Envelope budget for next month. month: label like \"January 2027\". envelopes: Envelope(category, planned) for 5–9 categories, including \"Savings\". income defaults to the user's average monthly income. Shows last month's actual per category, lets the user drag each amount, tracks what's left to assign, and saves the plan.",
+  props: z.object({ month: z.string(), envelopes: z.array(Envelope.ref), income: z.number().optional() }),
+  component: ({ props }) => {
+    const { ds, saveBudget, savedBudget, toast } = useFinance();
+    const money = useMoney();
+    const avg = averages(ds);
+    const income = num(props.income, avg.income) || avg.income;
+    const lastFull = completeMonths(ds).at(-1);
+    const last = summarize(ds).find((s) => s.month === lastFull);
+    const envs = propsOf<{ category: string; planned: number }>(props.envelopes).filter((e) => e.category);
+    const key = envs.map((e) => `${e.category}:${e.planned}`).join("|");
+    const [plan, setPlan] = useState<Record<string, number>>({});
+    useEffect(() => {
+      setPlan(Object.fromEntries(envs.map((e) => [e.category, Math.round(num(e.planned))])));
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [key]);
+    const assigned = Object.values(plan).reduce((a, v) => a + v, 0);
+    const left = income - assigned;
+    const step = ds.currency === "VND" ? 100000 : 10;
+    const set = (c: string, v: number) => setPlan((p) => ({ ...p, [c]: Math.max(0, Math.round(v / step) * step) }));
+    return (
+      <section className="vi-card vi-span-2">
+        <header className="vi-card-head">
+          <div>
+            <div className="vi-eyebrow">Budget · {props.month}</div>
+            <div className="vi-big">{money(income, { cents: false })} <span className="vi-muted">income to assign</span></div>
+          </div>
+          <div className={`vi-left ${Math.abs(left) < step ? "ok" : left < 0 ? "over" : ""}`}>
+            <small>{left < 0 ? "Over by" : "Left to assign"}</small>
+            <b>{money(Math.abs(left), { cents: false })}</b>
+          </div>
+        </header>
+        <div className="vi-assign-bar">
+          {envs.map((e) => (
+            <i key={e.category} style={{ width: `${((plan[e.category] ?? 0) / Math.max(income, assigned)) * 100}%`, background: categoryMeta(e.category).color }} title={e.category} />
+          ))}
+        </div>
+        <div className="vi-envs">
+          {envs.map((e) => {
+            const v = plan[e.category] ?? 0;
+            const actual = last?.byCategory[e.category];
+            const max = Math.max(v * 2, (actual ?? 0) * 1.6, step * 20);
+            const meta = categoryMeta(e.category);
+            return (
+              <div key={e.category} className="vi-env">
+                <div className="vi-env-top">
+                  <span className="vi-env-name"><em style={{ background: meta.color }}>{e.category === "Savings" ? "🏦" : meta.emoji}</em>{e.category}</span>
+                  <span className="vi-stepper">
+                    <button type="button" onClick={() => set(e.category, v - step * 5)}>−</button>
+                    <b>{money(v, { cents: false })}</b>
+                    <button type="button" onClick={() => set(e.category, v + step * 5)}>+</button>
+                  </span>
+                </div>
+                <input type="range" min={0} max={max} step={step} value={v} onChange={(ev) => set(e.category, Number(ev.target.value))} style={{ ["--c" as any]: meta.color }} />
+                {actual !== undefined && lastFull && (
+                  <div className={`vi-env-note ${actual > v ? "over" : ""}`}>
+                    {monthLabel(lastFull)} actual {money(actual, { cents: false })}
+                    {actual > v ? ` · ${money(actual - v, { cents: false })} to trim` : " · fits"}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <div className="vi-row-btns">
+          <button
+            type="button"
+            className="vi-btn"
+            onClick={() => {
+              saveBudget(plan);
+              toast(`Budget for ${props.month} saved`);
+            }}
+          >
+            {savedBudget ? "Update saved plan" : "Save this plan"}
+          </button>
+          {left > step && (
+            <button type="button" className="vi-btn ghost" onClick={() => set("Savings", (plan.Savings ?? 0) + left)}>
+              Put {money(left, { cents: false })} into Savings
+            </button>
+          )}
+        </div>
+      </section>
+    );
+  },
+});
+
+/* ---------- Screen (root) ---------- */
+
+export const Screen = defineComponent({
+  name: "Screen",
+  description:
+    "The whole answer: one app screen. title: short screen title (≤ 6 words). children: blocks in reading order. subtitle: one line of context with the key number.",
+  props: z.object({
+    title: z.string(),
+    children: z.array(
+      z.union([
+        Kpis.ref,
+        Insight.ref,
+        SpendingMap.ref,
+        Trend.ref,
+        Transactions.ref,
+        AffordabilityCheck.ref,
+        SubscriptionAudit.ref,
+        BillSplit.ref,
+        BudgetPlanner.ref,
+        NextSteps.ref,
+      ]),
+    ),
+    subtitle: z.string().optional(),
+  }),
+  component: ({ props, renderNode }) => (
+    <div className="vi-screen">
+      <div className="vi-screen-head">
+        <h1>{props.title}</h1>
+        {props.subtitle && <p>{props.subtitle}</p>}
+      </div>
+      <div className="vi-grid">{renderNode(props.children)}</div>
+    </div>
+  ),
+});
+
+export type { El };

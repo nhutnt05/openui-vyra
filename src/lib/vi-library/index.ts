@@ -1,0 +1,48 @@
+import { createLibrary } from "@openuidev/react-lang";
+import {
+  AffordabilityCheck,
+  BillSplit,
+  BudgetPlanner,
+  Envelope,
+  Insight,
+  Item,
+  Kpi,
+  Kpis,
+  NextSteps,
+  Screen,
+  SpendingMap,
+  Step,
+  Suggest,
+  SubscriptionAudit,
+  Transactions,
+  Trend,
+} from "./components";
+
+export const library = createLibrary({
+  id: "vyra",
+  root: "Screen",
+  components: [
+    Screen,
+    Kpis,
+    Kpi,
+    Insight,
+    SpendingMap,
+    Trend,
+    Transactions,
+    AffordabilityCheck,
+    SubscriptionAudit,
+    Suggest,
+    BillSplit,
+    Item,
+    BudgetPlanner,
+    Envelope,
+    NextSteps,
+    Step,
+  ],
+  componentGroups: [
+    { name: "Layout", components: ["Screen", "Kpis", "Kpi", "Insight", "NextSteps", "Step"] },
+    { name: "Spending (reads the user's data)", components: ["SpendingMap", "Trend", "Transactions"] },
+    { name: "Decisions", components: ["AffordabilityCheck", "SubscriptionAudit", "Suggest", "BudgetPlanner", "Envelope"] },
+    { name: "Bills", components: ["BillSplit", "Item"] },
+  ],
+});

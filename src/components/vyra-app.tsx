@@ -129,7 +129,9 @@ export default function VyraApp() {
     [ds, savedBudget, toast],
   );
 
-  const home = useMemo(() => homeProgram(ds), [ds]);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const home = useMemo(() => (mounted ? homeProgram(ds) : ""), [ds, mounted]);
   const active = screens.find((s) => s.id === current);
   const busy = screens.some((s) => s.streaming);
 
@@ -262,7 +264,7 @@ export default function VyraApp() {
               <>
                 <div className="vy-meter"><i style={{ width: `${spendPct}%` }} /></div>
                 <small>
-                  {monthLabel(cur.month)}: spent {fmtMoney(cur.spend, ds.currency, { cents: false })} of {fmtMoney(cur.income, ds.currency, { cents: false })} in
+                  {monthLabel(cur.month)}: {fmtMoney(cur.spend, ds.currency, { cents: false })} out · {fmtMoney(cur.income, ds.currency, { cents: false })} in
                 </small>
               </>
             )}

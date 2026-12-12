@@ -12,6 +12,7 @@ export const CATEGORIES: Record<string, { color: string; emoji: string }> = {
   Entertainment: { color: "#FD79A8", emoji: "🎟️" },
   Fitness: { color: "#74B9FF", emoji: "🏋️" },
   Gifts: { color: "#E84393", emoji: "🎁" },
+  Savings: { color: "#12A66B", emoji: "🏦" },
   Other: { color: "#95A5A6", emoji: "•" },
   Income: { color: "#2ECC71", emoji: "💰" },
 };

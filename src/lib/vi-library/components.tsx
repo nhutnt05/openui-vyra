@@ -207,10 +207,10 @@ export const SpendingMap = defineComponent({
                   onClick={() => setSel(r.key)}
                   title={`${r.key} · ${money(r.value)}`}
                 >
-                  {r.w * r.h > 60 && (
+                  {r.w * r.h > 40 && (
                     <span className="vi-tile-in">
-                      <span className="vi-tile-name">{big && <em>{meta.emoji}</em>}{r.key}</span>
-                      <span className="vi-tile-amt">{money(r.value, { cents: false })}</span>
+                      {r.h > 13 && r.w > 9 && <span className="vi-tile-name">{big && <em>{meta.emoji}</em>}{r.key}</span>}
+                      {r.h > 6 && r.w > 6 && <span className="vi-tile-amt">{money(r.value, { cents: false })}</span>}
                     </span>
                   )}
                 </button>
@@ -440,7 +440,7 @@ export const AffordabilityCheck = defineComponent({
               <div className="vi-seg">
                 {TERMS.map((t) => (
                   <button key={t} type="button" className={t === term ? "is-on" : ""} onClick={() => setTerm(t)}>
-                    {t === 1 ? "Pay now" : `${t} mo`}
+                    {t === 1 ? "Pay now" : `${t}mo`}
                   </button>
                 ))}
               </div>
@@ -449,11 +449,11 @@ export const AffordabilityCheck = defineComponent({
               <>
                 <label className="vi-field">
                   <span>Down payment <b>{down}% · {money(upfront, { cents: false })}</b></span>
-                  <input type="range" min={0} max={90} step={5} value={down} onChange={(e) => setDown(Number(e.target.value))} />
+                  <input type="range" min={0} max={90} step={5} value={down} onChange={(e) => setDown(Number(e.target.value))} style={{ ["--p" as any]: `${(down / 90) * 100}%` }} />
                 </label>
                 <label className="vi-field">
                   <span>Interest (APR) <b>{apr}%</b></span>
-                  <input type="range" min={0} max={36} step={0.5} value={apr} onChange={(e) => setApr(Number(e.target.value))} />
+                  <input type="range" min={0} max={36} step={0.5} value={apr} onChange={(e) => setApr(Number(e.target.value))} style={{ ["--p" as any]: `${(apr / 36) * 100}%` }} />
                 </label>
               </>
             )}
@@ -544,7 +544,7 @@ export const SubscriptionAudit = defineComponent({
             <div key={kind} className="vi-sub-group">
               <div className="vi-sub-kind">
                 {kind}
-                {list.length > 1 && kind !== "Other" && <span className="vi-tag warn">{list.length} overlapping</span>}
+                {list.length > 1 && OVERLAP_KINDS.has(kind) && <span className="vi-tag warn">{list.length} overlapping</span>}
               </div>
               {list.map((s) => {
                 const off = cancel.has(s.name);
@@ -582,6 +582,8 @@ export const SubscriptionAudit = defineComponent({
     );
   },
 });
+
+const OVERLAP_KINDS = new Set(["Streaming video", "Audio", "Fitness", "Cloud storage", "News & reading"]);
 
 /* ---------- BillSplit ---------- */
 
@@ -761,7 +763,7 @@ export const BudgetPlanner = defineComponent({
                     <button type="button" onClick={() => set(e.category, v + step * 5)}>+</button>
                   </span>
                 </div>
-                <input type="range" min={0} max={max} step={step} value={v} onChange={(ev) => set(e.category, Number(ev.target.value))} style={{ ["--c" as any]: meta.color }} />
+                <input type="range" min={0} max={max} step={step} value={v} onChange={(ev) => set(e.category, Number(ev.target.value))} style={{ ["--c" as any]: meta.color, ["--p" as any]: `${Math.min(100, (v / max) * 100)}%` }} />
                 {actual !== undefined && lastFull && (
                   <div className={`vi-env-note ${actual > v ? "over" : ""}`}>
                     {monthLabel(lastFull)} actual {money(actual, { cents: false })}

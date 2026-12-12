@@ -82,28 +82,32 @@ export function Bars({
   const active = hover ?? highlight ?? null;
   return (
     <div className="vi-bars" style={{ height }}>
-      {avg > 0 && (
-        <div className="vi-bars-avg" style={{ bottom: `${(avg / max) * 78 + 18}%` }}>
-          <span>avg {format(avg)}</span>
-        </div>
-      )}
-      {data.map((d, i) => (
-        <button
-          key={d.label + i}
-          type="button"
-          className={`vi-bar ${active === i ? "is-active" : ""} ${d.partial ? "is-partial" : ""}`}
-          onMouseEnter={() => setHover(i)}
-          onMouseLeave={() => setHover(null)}
-          onClick={() => onSelect?.(i)}
-        >
-          <span className="vi-bar-val">{active === i ? format(d.value) : ""}</span>
-          <span
-            className="vi-bar-fill"
-            style={{ height: `${(d.value / max) * 78}%`, background: color }}
-          />
-          <span className="vi-bar-label">{d.label}{d.partial ? "*" : ""}</span>
-        </button>
-      ))}
+      <div className="vi-bars-plot">
+        {avg > 0 && (
+          <div className="vi-bars-avg" style={{ bottom: `${(avg / max) * 100}%` }}>
+            <span>avg {format(avg)}</span>
+          </div>
+        )}
+        {data.map((d, i) => (
+          <button
+            key={d.label + i}
+            type="button"
+            className={`vi-bar ${active === i ? "is-active" : ""} ${d.partial ? "is-partial" : ""}`}
+            onMouseEnter={() => setHover(i)}
+            onMouseLeave={() => setHover(null)}
+            onClick={() => onSelect?.(i)}
+          >
+            <span className="vi-bar-fill" style={{ height: `${(d.value / max) * 100}%`, background: color }}>
+              {active === i && <span className="vi-bar-val">{format(d.value)}</span>}
+            </span>
+          </button>
+        ))}
+      </div>
+      <div className="vi-bars-labels">
+        {data.map((d, i) => (
+          <span key={i}>{d.label}{d.partial ? "*" : ""}</span>
+        ))}
+      </div>
     </div>
   );
 }

@@ -26,9 +26,9 @@ next = NextSteps([Step("Compare with a MacBook", "Can I afford a $2,499 MacBook 
   {
     match: /subscri|cancel|recurring|netflix/i,
     program: `root = Screen("Your subscriptions", [kpis, audit, overlap, next], "11 services quietly cost $201 a month")
-kpis = Kpis([Kpi("Monthly", "$201.37", "11 services", "neutral"), Kpi("Per year", "$2,416", null, "bad"), Kpi("Easy savings", "$33.97/mo", "3 overlaps", "good")])
+kpis = Kpis([Kpi("Monthly", "$201.37", "11 services", "neutral"), Kpi("Per year", "$2,416", null, "bad"), Kpi("Easy savings", "$35.93/mo", "3 overlaps", "good")])
 audit = SubscriptionAudit([Suggest("Peloton App", "You also pay Planet Fitness — two fitness memberships"), Suggest("Hulu", "Overlaps with Netflix for streaming"), Suggest("Audible", "Overlaps with Spotify, which includes audiobooks")], "Tap any service to keep or cancel it")
-overlap = Insight("Three pairs do the same job", "Fitness (Planet Fitness + Peloton), streaming (Netflix + Hulu) and audio (Spotify + Audible). Dropping one of each saves $407 a year.", "warn")
+overlap = Insight("Three pairs do the same job", "Fitness (Planet Fitness + Peloton), streaming (Netflix + Hulu) and audio (Spotify + Audible). Dropping one of each saves $431 a year.", "warn")
 next = NextSteps([Step("Budget the savings", "Plan a January budget that moves subscription savings into Savings"), Step("Show all recurring", "Show my Subscriptions transactions")])`,
   },
   {
@@ -40,7 +40,7 @@ next = NextSteps([Step("How's my dining budget?", "How much have I spent on dini
   {
     match: /budget|plan|january|ngân sách|save/i,
     program: `root = Screen("January 2027 budget", [kpis, plan, note, next], "Built from November's actual spending, with dining and shopping trimmed")
-kpis = Kpis([Kpi("Income", "$5,700", "3-month average", "neutral"), Kpi("Nov dining", "$933", "planned $400", "bad"), Kpi("To savings", "$1,050", "18% of income", "good")])
+kpis = Kpis([Kpi("Income", "$5,700", "3-month average", "neutral"), Kpi("Nov dining", "$933", "planned $400", "bad"), Kpi("To savings", "$2,010", "35% of income", "good")])
 plan = BudgetPlanner("January 2027", [Envelope("Housing", 1850), Envelope("Groceries", 380), Envelope("Dining", 400), Envelope("Transport", 280), Envelope("Shopping", 300), Envelope("Utilities", 190), Envelope("Subscriptions", 170), Envelope("Coffee", 70), Envelope("Entertainment", 50), Envelope("Savings", 2010)])
 note = Insight("Trimming two categories frees $963", "Holding dining to $400 (Nov: $933) and shopping to $300 (Nov: $731) is what makes the $2,010 savings envelope possible.", "good")
 next = NextSteps([Step("Track dining weekly", "Show my dining spending trend"), Step("Cut subscriptions too", "Which subscriptions should I cancel?")])`,

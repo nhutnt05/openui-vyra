@@ -89,7 +89,7 @@ export const Kpis = defineComponent({
   name: "Kpis",
   description: "A row of 2–4 headline numbers. Put it near the top of a screen.",
   props: z.object({ items: z.array(Kpi.ref) }),
-  component: ({ props }) => {
+  component: function KpisView({ props }) {
     const items = propsOf<{ label: string; value: string; note?: string; tone?: string }>(props.items);
     return (
       <div className="vi-kpis" style={{ ["--n" as any]: Math.max(items.length, 1) }}>
@@ -128,7 +128,7 @@ export const NextSteps = defineComponent({
   name: "NextSteps",
   description: "2–4 tappable follow-up questions. End almost every screen with it.",
   props: z.object({ steps: z.array(Step.ref) }),
-  component: ({ props }) => {
+  component: function NextStepsView({ props }) {
     const ask = useAsk();
     const steps = propsOf<{ label: string; prompt: string }>(props.steps);
     return (
@@ -150,7 +150,7 @@ export const SpendingMap = defineComponent({
   description:
     "Interactive treemap of where money went in one month, drawn from the user's real transactions (you don't pass amounts). month is \"YYYY-MM\" (omit for the latest full month). focus pre-selects a category. The user can switch months and tap a category to see merchants and its trend.",
   props: z.object({ month: z.string().optional(), focus: z.string().optional() }),
-  component: ({ props }) => {
+  component: function SpendingMapView({ props }) {
     const { ds } = useFinance();
     const money = useMoney();
     const ask = useAsk();
@@ -162,7 +162,12 @@ export const SpendingMap = defineComponent({
     const prev = sums[sums.findIndex((s) => s.month === month) - 1];
     const cats = Object.entries(cur?.byCategory ?? {}).sort((a, b) => b[1] - a[1]);
     const [sel, setSel] = useState<string | null>(null);
-    const selected = sel ?? (typeof props.focus === "string" && cur?.byCategory[props.focus] ? props.focus : cats[0]?.[0] ?? null);
+    // Default to the category that grew the most since last month: usually the interesting one.
+    const mover = prev
+      ? cats.map(([k, v]) => [k, v - (prev.byCategory[k] ?? 0)] as const).sort((a, b) => b[1] - a[1])[0]?.[0]
+      : undefined;
+    const selected =
+      sel ?? (typeof props.focus === "string" && cur?.byCategory[props.focus] ? props.focus : mover ?? cats[0]?.[0] ?? null);
     const rects = squarify(cats.map(([k, v]) => ({ key: k, value: v, color: categoryMeta(k).color })), 100, 100);
     const partial = !completeMonths(ds).includes(month);
     const selAmt = selected ? cur?.byCategory[selected] ?? 0 : 0;
@@ -209,7 +214,7 @@ export const SpendingMap = defineComponent({
                 >
                   {r.w * r.h > 40 && (
                     <span className="vi-tile-in">
-                      {r.h > 13 && r.w > 9 && <span className="vi-tile-name">{big && <em>{meta.emoji}</em>}{r.key}</span>}
+                      {r.h > 16 && r.w > 9 && <span className="vi-tile-name">{big && <em>{meta.emoji}</em>}{r.key}</span>}
                       {r.h > 6 && r.w > 6 && <span className="vi-tile-amt">{money(r.value, { cents: false })}</span>}
                     </span>
                   )}
@@ -256,7 +261,7 @@ export const Trend = defineComponent({
   description:
     "Monthly bar chart from the user's real data with an average line. metric: \"spend\", \"income\", \"net\" (income − spend) or a category name like \"Dining\". months: how many recent months (default 6). title is optional.",
   props: z.object({ metric: z.string(), months: z.number().optional(), title: z.string().optional() }),
-  component: ({ props }) => {
+  component: function TrendView({ props }) {
     const { ds } = useFinance();
     const money = useMoney();
     const sums = summarize(ds).slice(-(num(props.months, 6) || 6));
@@ -305,7 +310,7 @@ export const Transactions = defineComponent({
     month: z.string().optional(),
     limit: z.number().optional(),
   }),
-  component: ({ props }) => {
+  component: function TransactionsView({ props }) {
     const { ds } = useFinance();
     const money = useMoney();
     const [q, setQ] = useState(props.search ?? "");
@@ -368,7 +373,7 @@ export const AffordabilityCheck = defineComponent({
     downPct: z.number().optional(),
     apr: z.number().optional(),
   }),
-  component: ({ props }) => {
+  component: function AffordabilityCheckView({ props }) {
     const { ds } = useFinance();
     const money = useMoney();
     const ask = useAsk();
@@ -500,7 +505,7 @@ export const SubscriptionAudit = defineComponent({
   description:
     "Every recurring charge detected in the user's data, grouped by type with overlaps flagged, each with a keep/cancel toggle and a live savings total. suggestions: Suggest(name, reason) for the ones you recommend cancelling (pre-toggled to cancel). note: optional one-line summary.",
   props: z.object({ suggestions: z.array(Suggest.ref), note: z.string().optional() }),
-  component: ({ props }) => {
+  component: function SubscriptionAuditView({ props }) {
     const { ds } = useFinance();
     const money = useMoney();
     const ask = useAsk();
@@ -601,7 +606,7 @@ export const BillSplit = defineComponent({
     tipPct: z.number().optional(),
     paidBy: z.string().optional(),
   }),
-  component: ({ props }) => {
+  component: function BillSplitView({ props }) {
     const money = useMoney();
     const { toast } = useFinance();
     const items = propsOf<{ name: string; price: number; qty?: number }>(props.items).filter((i) => i.name);
@@ -712,7 +717,7 @@ export const BudgetPlanner = defineComponent({
   description:
     "Envelope budget for next month. month: label like \"January 2027\". envelopes: Envelope(category, planned) for 5–9 categories, including \"Savings\". income defaults to the user's average monthly income. Shows last month's actual per category, lets the user drag each amount, tracks what's left to assign, and saves the plan.",
   props: z.object({ month: z.string(), envelopes: z.array(Envelope.ref), income: z.number().optional() }),
-  component: ({ props }) => {
+  component: function BudgetPlannerView({ props }) {
     const { ds, saveBudget, savedBudget, toast } = useFinance();
     const money = useMoney();
     const avg = averages(ds);

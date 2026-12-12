@@ -7,6 +7,15 @@ type Demo = { match: RegExp; program: string };
 
 export const DEMOS: Demo[] = [
   {
+    match: /walk me through cancel|help me cancel/i,
+    program: `root = Screen("Cancel 3 subscriptions", [kpis, peloton, hulu, audible, next], "About 5 minutes for $431 a year back")
+kpis = Kpis([Kpi("Monthly savings", "$35.93", "from next billing date", "good"), Kpi("Per year", "$431", null, "good")])
+peloton = Insight("Peloton App — $12.99/mo", "Billed by Apple or Peloton: Settings → your name → Subscriptions → Peloton → Cancel. On the web: onepeloton.com → Profile → Subscriptions. Next charge Dec 16, so cancel before then.", "info")
+hulu = Insight("Hulu — $7.99/mo", "hulu.com → Account → Cancel Your Subscription. Keep Netflix, which you use for the same thing. Next charge Dec 19.", "info")
+audible = Insight("Audible — $14.95/mo", "audible.com → Account Details → Cancel membership. Use or keep your remaining credits first: they expire when you cancel. Next charge Dec 26.", "warn")
+next = NextSteps([Step("Budget the savings", "Plan a January budget that moves subscription savings into Savings"), Step("Check again next month", "Show my Subscriptions transactions")])`,
+  },
+  {
     match: /where|spend|went|november|dining|money go/i,
     program: `root = Screen("November spending", [kpis, map, why, trend, next], "You spent $4,823 — 33% more than October")
 kpis = Kpis([Kpi("Spent", "$4,823", "vs $3,639 in Oct", "bad"), Kpi("Dining", "$933", "+198% vs Oct", "bad"), Kpi("Left over", "$477", "of $5,300 income", "neutral")])

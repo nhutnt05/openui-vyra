@@ -208,7 +208,8 @@ function parseDate(s: string): string | null {
   if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
   m = t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/);
   if (m) {
-    let [, a, b, y] = m;
+    const [, a, b] = m;
+    let y = m[3];
     if (y.length === 2) y = `20${y}`;
     // Prefer D/M/Y when the first part can't be a month
     const day = Number(a) > 12 ? a : Number(b) > 12 ? b : a;

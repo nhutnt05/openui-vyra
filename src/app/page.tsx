@@ -1,5 +1,5 @@
-import VyraApp from "@/components/vyra-app";
+import ClientApp from "@/components/client-only";
 
 export default function Page() {
-  return <VyraApp />;
+  return <ClientApp />;
 }

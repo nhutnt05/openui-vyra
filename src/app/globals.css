@@ -56,6 +56,8 @@ input { font: inherit; color: inherit; }
 
 /* ================= App shell ================= */
 
+.vy-boot { height: 100dvh; display: grid; place-items: center; font-weight: 800; font-size: 28px; color: var(--vi-muted-strong); letter-spacing: -0.03em; }
+
 .vy-app { display: grid; grid-template-columns: 280px 1fr; height: 100dvh; }
 .vy-rail {
   background: var(--rail); color: var(--rail-text); display: flex; flex-direction: column;

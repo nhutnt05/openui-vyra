@@ -7,7 +7,7 @@ import type { Dataset } from "@/lib/finance/types";
 import { library } from "@/lib/vi-library";
 import { FinanceContext, type FinanceCtx } from "@/lib/vi-library/context";
 import { Renderer } from "@openuidev/react-lang";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 type ScreenEntry = {
   id: string;
@@ -91,25 +91,22 @@ async function shrinkImage(file: File): Promise<string> {
 }
 
 export default function VyraApp() {
-  const [ds, setDs] = useState<Dataset>(() => buildSampleDataset());
+  const [ds, setDs] = useState<Dataset>(() => {
+    const up = LS.get<Dataset>("vyra:dataset");
+    return up?.txns?.length ? up : buildSampleDataset();
+  });
   const [screens, setScreens] = useState<ScreenEntry[]>([]);
   const [current, setCurrent] = useState<string>("home");
   const [input, setInput] = useState("");
   const [image, setImage] = useState<string | null>(null);
   const [mode, setMode] = useState<"demo" | "live" | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const [savedBudget, setSavedBudget] = useState<Record<string, number> | null>(null);
+  const [savedBudget, setSavedBudget] = useState<Record<string, number> | null>(() => LS.get("vyra:budget"));
   const [railOpen, setRailOpen] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const csvRef = useRef<HTMLInputElement>(null);
   const mainRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const up = LS.get<Dataset>("vyra:dataset");
-    if (up?.txns?.length) setDs(up);
-    setSavedBudget(LS.get("vyra:budget"));
-  }, []);
 
   const toast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -129,9 +126,7 @@ export default function VyraApp() {
     [ds, savedBudget, toast],
   );
 
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
-  const home = useMemo(() => (mounted ? homeProgram(ds) : ""), [ds, mounted]);
+  const home = useMemo(() => homeProgram(ds), [ds]);
   const active = screens.find((s) => s.id === current);
   const busy = screens.some((s) => s.streaming);
 
@@ -307,6 +302,7 @@ export default function VyraApp() {
               }}
             >
               <button type="button" className="vy-attach" title="Attach a receipt photo" onClick={() => fileRef.current?.click()}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
                 {image ? <img src={image} alt="" /> : "📷"}
               </button>
               <input
@@ -337,6 +333,7 @@ export default function VyraApp() {
             {active && (
               <div className="vy-asked">
                 <span>You asked</span> {active.question}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
                 {active.image && <img src={active.image} alt="receipt" />}
               </div>
             )}

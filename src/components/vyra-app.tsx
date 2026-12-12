@@ -1,0 +1,382 @@
+"use client";
+
+import { buildProfile, completeMonths, months as allMonths, parseStatementCsv, summarize, averages, monthLabel } from "@/lib/finance/analytics";
+import { fmtMoney } from "@/lib/finance/format";
+import { buildSampleDataset } from "@/lib/finance/sample-data";
+import type { Dataset } from "@/lib/finance/types";
+import { library } from "@/lib/vi-library";
+import { FinanceContext, type FinanceCtx } from "@/lib/vi-library/context";
+import { Renderer } from "@openuidev/react-lang";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+type ScreenEntry = {
+  id: string;
+  question: string;
+  image?: string;
+  program: string;
+  streaming: boolean;
+  error?: string;
+};
+
+export const STARTERS = [
+  { label: "Where did my money go?", icon: "🗺️", prompt: "Where did my money go last month?" },
+  { label: "Can I afford a new iPhone?", icon: "📱", prompt: "Can I afford a new iPhone 18 Pro for $1,199? Maybe on 12 months at 0%?" },
+  { label: "Which subscriptions to cancel?", icon: "🔁", prompt: "Which subscriptions should I cancel?" },
+  {
+    label: "Split last night's dinner",
+    icon: "🧾",
+    prompt:
+      "Split this bill from Ramen Nakamura with Minh, Lan and Jordan: tonkotsu ramen 18.50, spicy miso ramen 19, shoyu ramen 17.50, vegan ramen 17, 2 gyoza 19, karaage 12, 2 Sapporo 19. Tax 8.875%, tip 18%.",
+  },
+  { label: "Plan my January budget", icon: "📒", prompt: "Plan my budget for January 2027" },
+];
+
+const LS = {
+  get<T>(k: string): T | null {
+    try {
+      const v = localStorage.getItem(k);
+      return v ? (JSON.parse(v) as T) : null;
+    } catch {
+      return null;
+    }
+  },
+  set(k: string, v: unknown) {
+    try {
+      if (v === null) localStorage.removeItem(k);
+      else localStorage.setItem(k, JSON.stringify(v));
+    } catch {
+      /* storage unavailable */
+    }
+  },
+};
+
+const q = (s: string) => JSON.stringify(s);
+
+function homeProgram(ds: Dataset) {
+  const money = (n: number) => fmtMoney(n, ds.currency, { cents: false });
+  const sums = summarize(ds);
+  const cur = sums.at(-1);
+  const avg = averages(ds);
+  const h = new Date().getHours();
+  const hello = h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+  const name = ds.owner === "you" ? "" : `, ${ds.owner}`;
+  const partial = cur && !completeMonths(ds).includes(cur.month);
+  const lastFull = completeMonths(ds).at(-1);
+  return `root = Screen(${q(`${hello}${name}`)}, [kpis, map, next], ${q(
+    cur ? `Here's ${monthLabel(cur.month, "long")}${partial ? " so far" : ""}. Ask anything, or tap a card.` : "Ask anything about your money.",
+  )})
+kpis = Kpis([Kpi("Balance", ${q(money(ds.balance))}, ${q(`${ds.txns.length} transactions`)}, "neutral"), Kpi(${q(`Spent in ${cur ? monthLabel(cur.month) : "month"}`)}, ${q(money(cur?.spend ?? 0))}, ${q(`income ${money(cur?.income ?? 0)}`)}, "neutral"), Kpi("Spare cash / mo", ${q(money(avg.free))}, ${q(`avg ${avg.basis.map((m) => monthLabel(m)).join("–")}`)}, ${q(avg.free >= 0 ? "good" : "bad")})])
+map = SpendingMap(${q(cur?.month ?? lastFull ?? "")})
+next = NextSteps([${STARTERS.map((s) => `Step(${q(s.label)}, ${q(s.prompt)})`).join(", ")}])`;
+}
+
+async function shrinkImage(file: File): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((res, rej) => {
+      const i = new Image();
+      i.onload = () => res(i);
+      i.onerror = rej;
+      i.src = url;
+    });
+    const scale = Math.min(1, 1400 / Math.max(img.width, img.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.width * scale);
+    c.height = Math.round(img.height * scale);
+    c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.85);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export default function VyraApp() {
+  const [ds, setDs] = useState<Dataset>(() => buildSampleDataset());
+  const [screens, setScreens] = useState<ScreenEntry[]>([]);
+  const [current, setCurrent] = useState<string>("home");
+  const [input, setInput] = useState("");
+  const [image, setImage] = useState<string | null>(null);
+  const [mode, setMode] = useState<"demo" | "live" | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [savedBudget, setSavedBudget] = useState<Record<string, number> | null>(null);
+  const [railOpen, setRailOpen] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const csvRef = useRef<HTMLInputElement>(null);
+  const mainRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const up = LS.get<Dataset>("vyra:dataset");
+    if (up?.txns?.length) setDs(up);
+    setSavedBudget(LS.get("vyra:budget"));
+  }, []);
+
+  const toast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    window.setTimeout(() => setToastMsg((m) => (m === msg ? null : m)), 2600);
+  }, []);
+
+  const ctx: FinanceCtx = useMemo(
+    () => ({
+      ds,
+      savedBudget,
+      saveBudget: (plan) => {
+        setSavedBudget(plan);
+        LS.set("vyra:budget", plan);
+      },
+      toast,
+    }),
+    [ds, savedBudget, toast],
+  );
+
+  const home = useMemo(() => homeProgram(ds), [ds]);
+  const active = screens.find((s) => s.id === current);
+  const busy = screens.some((s) => s.streaming);
+
+  const send = useCallback(
+    async (question: string, img?: string | null) => {
+      const text = question.trim();
+      if (!text || busy) return;
+      const id = `s${Date.now()}`;
+      const entry: ScreenEntry = { id, question: text, image: img ?? undefined, program: "", streaming: true };
+      const history = screens
+        .filter((s) => s.program && !s.error)
+        .slice(-5)
+        .flatMap((s) => [
+          { role: "user" as const, content: s.question },
+          { role: "assistant" as const, content: s.program },
+        ]);
+      setScreens((list) => [...list, entry]);
+      setCurrent(id);
+      setInput("");
+      setImage(null);
+      setRailOpen(false);
+      mainRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+
+      const update = (patch: Partial<ScreenEntry>) =>
+        setScreens((list) => list.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+
+      const ac = new AbortController();
+      abortRef.current = ac;
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: ac.signal,
+          body: JSON.stringify({
+            messages: [...history, { role: "user", content: text, image: img ?? undefined }],
+            data: { profile: buildProfile(ds), txns: ds.txns, currency: ds.currency },
+          }),
+        });
+        setMode(res.headers.get("x-vyra-mode") === "demo" ? "demo" : "live");
+        if (!res.ok || !res.body) {
+          const j = await res.json().catch(() => null);
+          update({ streaming: false, error: j?.error?.message ?? `Request failed (${res.status})` });
+          return;
+        }
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        let acc = "";
+        let last = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          acc += dec.decode(value, { stream: true });
+          const cut = acc.indexOf("\u0000");
+          if (cut >= 0) {
+            update({ program: acc.slice(0, cut), streaming: false, error: acc.slice(cut + 1) });
+            return;
+          }
+          const now = performance.now();
+          if (now - last > 40) {
+            last = now;
+            update({ program: acc });
+          }
+        }
+        update({ program: acc, streaming: false });
+      } catch (e) {
+        if ((e as Error).name === "AbortError") update({ streaming: false });
+        else update({ streaming: false, error: (e as Error).message });
+      } finally {
+        abortRef.current = null;
+      }
+    },
+    [busy, ds, screens],
+  );
+
+  const onAction = useCallback(
+    (event: { type: string; humanFriendlyMessage?: string; params?: Record<string, unknown> }) => {
+      if (event.type === "open_url" && typeof event.params?.url === "string") {
+        window.open(event.params.url, "_blank", "noopener");
+        return;
+      }
+      if (event.type === "continue_conversation" && event.humanFriendlyMessage) void send(event.humanFriendlyMessage);
+    },
+    [send],
+  );
+
+  const onCsv = async (file: File) => {
+    try {
+      const text = await file.text();
+      const cur = /₫|vnd|đ\b/i.test(text) ? "VND" : "USD";
+      const next = parseStatementCsv(text, cur);
+      setDs(next);
+      LS.set("vyra:dataset", next);
+      setScreens([]);
+      setCurrent("home");
+      toast(`Loaded ${next.txns.length} transactions from ${file.name}`);
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  };
+
+  const resetSample = () => {
+    LS.set("vyra:dataset", null);
+    setDs(buildSampleDataset());
+    setScreens([]);
+    setCurrent("home");
+    toast("Back to the sample account");
+  };
+
+  const cur = summarize(ds).at(-1);
+  const spendPct = cur && cur.income ? Math.min(100, (cur.spend / cur.income) * 100) : 0;
+  const span = allMonths(ds);
+
+  return (
+    <FinanceContext.Provider value={ctx}>
+      <div className={`vy-app ${railOpen ? "rail-open" : ""}`}>
+        <aside className="vy-rail">
+          <div className="vy-brand">
+            <div className="vy-logo">V</div>
+            <div>
+              <b>Vyra</b>
+              <small>money, answered with screens</small>
+            </div>
+            <button type="button" className="vy-rail-close" onClick={() => setRailOpen(false)} aria-label="Close menu">×</button>
+          </div>
+
+          <div className="vy-account">
+            <small>{ds.source === "sample" ? `Sample account · ${ds.owner}` : "Your statement"}</small>
+            <div className="vy-balance">{fmtMoney(ds.balance, ds.currency, { cents: false })}</div>
+            {cur && (
+              <>
+                <div className="vy-meter"><i style={{ width: `${spendPct}%` }} /></div>
+                <small>
+                  {monthLabel(cur.month)}: spent {fmtMoney(cur.spend, ds.currency, { cents: false })} of {fmtMoney(cur.income, ds.currency, { cents: false })} in
+                </small>
+              </>
+            )}
+            <small className="vy-span">{span.length ? `${monthLabel(span[0])} – ${monthLabel(span.at(-1)!)} · ${ds.txns.length} txns` : ""}</small>
+            <div className="vy-account-btns">
+              <button type="button" onClick={() => csvRef.current?.click()}>Upload CSV</button>
+              {ds.source === "upload" && <button type="button" onClick={resetSample}>Use sample</button>}
+            </div>
+            <input ref={csvRef} type="file" accept=".csv,text/csv" hidden onChange={(e) => e.target.files?.[0] && onCsv(e.target.files[0])} />
+          </div>
+
+          <nav className="vy-history">
+            <small>Screens</small>
+            <button type="button" className={current === "home" ? "is-on" : ""} onClick={() => { setCurrent("home"); setRailOpen(false); }}>
+              <span>🏠</span> Home
+            </button>
+            {[...screens].reverse().map((s) => (
+              <button key={s.id} type="button" className={current === s.id ? "is-on" : ""} onClick={() => { setCurrent(s.id); setRailOpen(false); }}>
+                <span>{s.streaming ? <i className="vy-spin" /> : s.error ? "⚠️" : "▸"}</span>
+                {titleOf(s)}
+              </button>
+            ))}
+          </nav>
+
+          <div className="vy-foot">
+            {mode === "demo" && <span className="vy-badge">Demo mode</span>}
+            {mode === "live" && <span className="vy-badge live">Live</span>}
+            <span>Generative UI by <a href="https://www.openui.com" target="_blank" rel="noreferrer">OpenUI</a></span>
+          </div>
+        </aside>
+
+        <main className="vy-main" ref={mainRef}>
+          <div className="vy-topbar">
+            <button type="button" className="vy-burger" onClick={() => setRailOpen(true)} aria-label="Open menu">☰</button>
+            <form
+              className="vy-ask"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void send(input || (image ? "Split this bill" : ""), image);
+              }}
+            >
+              <button type="button" className="vy-attach" title="Attach a receipt photo" onClick={() => fileRef.current?.click()}>
+                {image ? <img src={image} alt="" /> : "📷"}
+              </button>
+              <input
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder={image ? "Who was there? e.g. split with Minh and Lan, 15% tip" : "Ask about your money — “can I afford…”, “where did it go…”, “split this…”"}
+              />
+              {busy ? (
+                <button type="button" className="vy-send stop" onClick={() => abortRef.current?.abort()}>Stop</button>
+              ) : (
+                <button type="submit" className="vy-send" disabled={!input.trim() && !image}>Ask</button>
+              )}
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (f) setImage(await shrinkImage(f));
+                  e.target.value = "";
+                }}
+              />
+            </form>
+          </div>
+
+          <div className="vy-stage">
+            {active && (
+              <div className="vy-asked">
+                <span>You asked</span> {active.question}
+                {active.image && <img src={active.image} alt="receipt" />}
+              </div>
+            )}
+            {active?.error && (
+              <div className="vy-error">
+                <b>Couldn&apos;t build this screen.</b> {active.error}
+                <button type="button" onClick={() => void send(active.question, active.image)}>Try again</button>
+              </div>
+            )}
+            {active && !active.program && active.streaming && <Skeleton />}
+            <div key={current} className="vy-screen-wrap">
+              <Renderer
+                response={active ? active.program : home}
+                library={library}
+                isStreaming={active?.streaming ?? false}
+                onAction={onAction}
+              />
+            </div>
+          </div>
+        </main>
+        {toastMsg && <div className="vy-toast">{toastMsg}</div>}
+      </div>
+    </FinanceContext.Provider>
+  );
+}
+
+function titleOf(s: ScreenEntry) {
+  const m = s.program.match(/root\s*=\s*Screen\(\s*"((?:[^"\\]|\\.)*)"/);
+  return m ? m[1] : s.question.length > 38 ? `${s.question.slice(0, 36)}…` : s.question;
+}
+
+function Skeleton() {
+  return (
+    <div className="vy-skeleton" aria-label="Building your screen">
+      <div className="sk sk-title" />
+      <div className="sk-row">
+        <div className="sk" />
+        <div className="sk" />
+        <div className="sk" />
+      </div>
+      <div className="sk sk-big" />
+      <small>Building your screen…</small>
+    </div>
+  );
+}

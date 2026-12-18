@@ -2,7 +2,7 @@
   "root": "Screen",
   "components": {
     "Screen": {
-      "signature": "Screen(title: string, children: (Kpis | Insight | SpendingMap | Trend | Transactions | AffordabilityCheck | SubscriptionAudit | BillSplit | BudgetPlanner | NextSteps)[], subtitle?: string)",
+      "signature": "Screen(title: string, children: (Kpis | Insight | SpendingMap | Trend | Transactions | AffordabilityCheck | SubscriptionAudit | BillSplit | BudgetPlanner | PriceCompare | ToolReceipt | NextSteps)[], subtitle?: string)",
       "description": "The whole answer: one app screen. title: short screen title (≤ 6 words). children: blocks in reading order. subtitle: one line of context with the key number."
     },
     "Kpis": {
@@ -57,6 +57,18 @@
       "signature": "Envelope(category: string, planned: number)",
       "description": "One budget category inside BudgetPlanner. category should match a spending category from the data (e.g. \"Dining\"); \"Savings\" is allowed. planned is the monthly amount as a number."
     },
+    "PriceCompare": {
+      "signature": "PriceCompare(item: string, offers: Offer[], runId?: string)",
+      "description": "Current prices for one product from several stores, fetched live with monid_run. item: the product. offers: Offer(store, price, url?, note?) copied from the run output. runId: the runId monid_run returned (each price is checked against that run). The user taps a store to use its price in AffordabilityCheck on the same screen. Only use after a successful monid_run."
+    },
+    "Offer": {
+      "signature": "Offer(store: string, price: number, url?: string, note?: string)",
+      "description": "One store's current price inside PriceCompare. Copy store, price (a number) and url exactly from the monid_run output; never estimate."
+    },
+    "ToolReceipt": {
+      "signature": "ToolReceipt(note?: string)",
+      "description": "Receipt of the paid Monid tools the agent ran for this screen: provider, endpoint, price, time and wallet balance. Takes no data from you; add ToolReceipt() near the end of any screen where you called monid_run. note is optional."
+    },
     "NextSteps": {
       "signature": "NextSteps(steps: Step[])",
       "description": "2–4 tappable follow-up questions. End almost every screen with it."
@@ -101,6 +113,14 @@
       "components": [
         "BillSplit",
         "Item"
+      ]
+    },
+    {
+      "name": "Live data via Monid tools",
+      "components": [
+        "PriceCompare",
+        "Offer",
+        "ToolReceipt"
       ]
     }
   ],
@@ -150,6 +170,15 @@
       "Envelope": {
         "$ref": "#/$defs/Envelope"
       },
+      "PriceCompare": {
+        "$ref": "#/$defs/PriceCompare"
+      },
+      "Offer": {
+        "$ref": "#/$defs/Offer"
+      },
+      "ToolReceipt": {
+        "$ref": "#/$defs/ToolReceipt"
+      },
       "NextSteps": {
         "$ref": "#/$defs/NextSteps"
       },
@@ -172,6 +201,9 @@
       "Item",
       "BudgetPlanner",
       "Envelope",
+      "PriceCompare",
+      "Offer",
+      "ToolReceipt",
       "NextSteps",
       "Step"
     ],
@@ -213,6 +245,12 @@
                 },
                 {
                   "$ref": "#/$defs/BudgetPlanner"
+                },
+                {
+                  "$ref": "#/$defs/PriceCompare"
+                },
+                {
+                  "$ref": "#/$defs/ToolReceipt"
                 },
                 {
                   "$ref": "#/$defs/NextSteps"
@@ -509,6 +547,62 @@
         "additionalProperties": false,
         "description": "One budget category inside BudgetPlanner. category should match a spending category from the data (e.g. \"Dining\"); \"Savings\" is allowed. planned is the monthly amount as a number."
       },
+      "PriceCompare": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string"
+          },
+          "offers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Offer"
+            }
+          },
+          "runId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "offers"
+        ],
+        "additionalProperties": false,
+        "description": "Current prices for one product from several stores, fetched live with monid_run. item: the product. offers: Offer(store, price, url?, note?) copied from the run output. runId: the runId monid_run returned (each price is checked against that run). The user taps a store to use its price in AffordabilityCheck on the same screen. Only use after a successful monid_run."
+      },
+      "Offer": {
+        "type": "object",
+        "properties": {
+          "store": {
+            "type": "string"
+          },
+          "price": {
+            "type": "number"
+          },
+          "url": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "store",
+          "price"
+        ],
+        "additionalProperties": false,
+        "description": "One store's current price inside PriceCompare. Copy store, price (a number) and url exactly from the monid_run output; never estimate."
+      },
+      "ToolReceipt": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Receipt of the paid Monid tools the agent ran for this screen: provider, endpoint, price, time and wallet balance. Takes no data from you; add ToolReceipt() near the end of any screen where you called monid_run. note is optional."
+      },
       "NextSteps": {
         "type": "object",
         "properties": {
@@ -556,6 +650,8 @@
       "For BillSplit, read every line of the receipt the user gave (text or photo). Use \"You\" as the first person. If the user named no other people, use \"You\", \"Friend 1\", \"Friend 2\".",
       "For BudgetPlanner, base each Envelope on the last full month's actual spending, trimming categories that ran high, and always include a \"Savings\" envelope so the plan adds up to the income.",
       "End the screen with NextSteps: 2–3 follow-ups the user would plausibly tap next.",
+      "Live prices (only when the Monid note says AVAILABLE): for 'can I afford / should I buy' a specific product, first monid_discover a product price or shopping search tool, monid_inspect it, then monid_run it once. Then show PriceCompare(item, offers, runId) with Offer values copied exactly from the run output, followed by AffordabilityCheck using the lowest price. If no suitable tool is found or the run fails, skip PriceCompare and use the user's price.",
+      "Whenever you called monid_run, add ToolReceipt() just before NextSteps. Never call Monid tools for questions the user's own data answers (spending, subscriptions, budgets, bills).",
       "Months are written \"YYYY-MM\". Category names must match the data exactly."
     ],
     "examples": [

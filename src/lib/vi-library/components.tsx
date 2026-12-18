@@ -17,7 +17,7 @@ import {
 import { categoryMeta } from "../finance/categories";
 import { fmtDate, fmtPct } from "../finance/format";
 import { Bars, LineChart, Sparkline, squarify } from "./charts";
-import { useFinance, useMoney } from "./context";
+import { useFinance, useMoney, useScreen } from "./context";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type El<P> = { type: "element"; props: P } | null | undefined;
@@ -378,7 +378,8 @@ export const AffordabilityCheck = defineComponent({
     const money = useMoney();
     const ask = useAsk();
     const avg = averages(ds);
-    const price = Math.max(num(props.price, 0), 0);
+    const { picked } = useScreen();
+    const price = Math.max(picked?.price ?? num(props.price, 0), 0);
     const initialTerm = TERMS.includes(num(props.months, 1)) ? num(props.months, 1) : 1;
     const [term, setTerm] = useState(initialTerm);
     const [down, setDown] = useState(Math.min(Math.max(num(props.downPct, 0), 0), 100));
@@ -433,6 +434,7 @@ export const AffordabilityCheck = defineComponent({
           <div>
             <div className="vi-eyebrow">Can you afford it?</div>
             <div className="vi-big">{props.item} <span className="vi-muted">{money(price, { cents: false })}</span></div>
+            {picked && <span className="vi-tag good">Live price · {picked.store}</span>}
           </div>
           <div className={`vi-verdict v-${verdict}`}>
             <span>{verdictText}</span>
@@ -801,6 +803,160 @@ export const BudgetPlanner = defineComponent({
   },
 });
 
+/* ---------- Live prices via Monid ---------- */
+
+export const Offer = defineComponent({
+  name: "Offer",
+  description: "One store's current price inside PriceCompare. Copy store, price (a number) and url exactly from the monid_run output; never estimate.",
+  props: z.object({ store: z.string(), price: z.number(), url: z.string().optional(), note: z.string().optional() }),
+  component: () => null,
+});
+
+/** Every number that appears in a tool's raw output, so prices on screen can be checked against it. */
+function numbersIn(raw: string): number[] {
+  return (raw.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((s) => Number(s.replace(/,/g, ""))).filter(Number.isFinite);
+}
+const foundIn = (nums: number[], price: number) => nums.some((n) => Math.abs(n - price) < 0.005 || Math.abs(n - price * 100) < 0.5);
+const safeUrl = (u?: string) => (u && /^https?:\/\//i.test(u) ? u : undefined);
+
+export const PriceCompare = defineComponent({
+  name: "PriceCompare",
+  description:
+    "Current prices for one product from several stores, fetched live with monid_run. item: the product. offers: Offer(store, price, url?, note?) copied from the run output. runId: the runId monid_run returned (each price is checked against that run). The user taps a store to use its price in AffordabilityCheck on the same screen. Only use after a successful monid_run.",
+  props: z.object({ item: z.string(), offers: z.array(Offer.ref), runId: z.string().optional() }),
+  component: function PriceCompareView({ props }) {
+    const money = useMoney();
+    const { runs, picked, pick } = useScreen();
+    const run = runs.find((r) => r.runId && r.runId === props.runId);
+    const nums = useMemo(() => (run ? numbersIn(run.output) : []), [run]);
+    const offers = propsOf<{ store: string; price: number; url?: string; note?: string }>(props.offers)
+      .filter((o) => o.store && num(o.price) > 0)
+      .sort((a, b) => num(a.price) - num(b.price));
+    const checked = offers.filter((o) => run && foundIn(nums, num(o.price))).length;
+    const low = offers[0] ? num(offers[0].price) : 0;
+    const high = offers.at(-1) ? num(offers.at(-1)!.price) : 0;
+    return (
+      <section className="vi-card vi-span-2">
+        <header className="vi-card-head">
+          <div>
+            <div className="vi-eyebrow">Live prices · {props.item}</div>
+            <div className="vi-big">
+              {offers.length ? money(low, { cents: false }) : "—"}
+              {offers.length > 1 && <span className="vi-muted"> to {money(high, { cents: false })} · {offers.length} stores</span>}
+            </div>
+          </div>
+          <div className={`vi-source ${run ? (checked === offers.length ? "ok" : "partial") : "none"}`}>
+            {run ? (
+              <>
+                <small>via Monid · {run.providerName ?? run.provider}</small>
+                <b>{checked}/{offers.length} prices found in the run</b>
+              </>
+            ) : (
+              <>
+                <small>No Monid run attached</small>
+                <b>Prices not verified</b>
+              </>
+            )}
+          </div>
+        </header>
+        <ul className="vi-offers">
+          {offers.map((o, i) => {
+            const p = num(o.price);
+            const on = picked?.store === o.store && picked.price === p;
+            const ok = run ? foundIn(nums, p) : null;
+            const url = safeUrl(o.url);
+            return (
+              <li key={`${o.store}-${i}`} className={on ? "is-on" : ""}>
+                <button type="button" className="vi-offer" onClick={() => pick(on ? null : { store: o.store, price: p })}>
+                  <span className="vi-sub-logo">{o.store[0]}</span>
+                  <span className="vi-sub-main">
+                    <b>{o.store}{i === 0 && offers.length > 1 && <span className="vi-tag good">Lowest</span>}</b>
+                    <small>
+                      {ok === true ? "✓ matches Monid data" : ok === false ? "⚠ not found in Monid data" : "unverified"}
+                      {o.note ? ` · ${o.note}` : ""}
+                    </small>
+                  </span>
+                  <span className="vi-sub-amt">{money(p, { cents: true })}</span>
+                  <span className="vi-offer-use">{on ? "Using" : "Use"}</span>
+                </button>
+                {url && (
+                  <a className="vi-offer-link" href={url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${o.store}`}>↗</a>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        {picked && <div className="vi-muted xs">The affordability check below now uses {picked.store}&apos;s price.</div>}
+      </section>
+    );
+  },
+});
+
+export const ToolReceipt = defineComponent({
+  name: "ToolReceipt",
+  description:
+    "Receipt of the paid Monid tools the agent ran for this screen: provider, endpoint, price, time and wallet balance. Takes no data from you; add ToolReceipt() near the end of any screen where you called monid_run. note is optional.",
+  props: z.object({ note: z.string().optional() }),
+  component: function ToolReceiptView({ props }) {
+    const streaming = useIsStreaming();
+    return <MonidReceipt note={props.note} streaming={streaming} />;
+  },
+});
+
+export function MonidReceipt({ note, streaming = false }: { note?: string; streaming?: boolean }) {
+  const { runs, wallet, blocked } = useScreen();
+  if (!runs.length && !blocked.length) {
+    return streaming ? null : <section className="vi-card vi-receipt"><div className="vi-muted xs">No paid tools were used for this screen.</div></section>;
+  }
+  const worst = runs.reduce((a, r) => a + (r.cost ?? 0), 0);
+  const actual = wallet && wallet.before !== null && wallet.after !== null ? wallet.before - wallet.after : null;
+  const usd = (n: number) => `$${n < 0.01 ? n.toFixed(4) : n.toFixed(3)}`;
+  return (
+    <section className="vi-card vi-span-2 vi-receipt">
+      <header className="vi-card-head">
+        <div>
+          <div className="vi-eyebrow">Agent receipt · tools via Monid</div>
+          <div className="vi-big sm">
+            {actual !== null ? usd(Math.max(actual, 0)) : `≤ ${usd(worst)}`}
+            <span className="vi-muted xs"> {actual !== null ? "charged to the Monid wallet" : "max, from listed prices"} for this answer</span>
+          </div>
+          {note && <div className="vi-muted">{note}</div>}
+        </div>
+        {wallet?.after != null && (
+          <div className="vi-source ok">
+            <small>Wallet balance</small>
+            <b>${wallet.after.toFixed(wallet.after < 100 ? 3 : 2)} {wallet.currency !== "USD" ? wallet.currency : ""}</b>
+          </div>
+        )}
+      </header>
+      <ul className="vi-receipt-rows">
+        {runs.map((r, i) => (
+          <li key={r.runId || i}>
+            <span className="vi-receipt-main">
+              <b>{r.providerName ?? r.provider}</b>
+              <code>{r.endpoint}</code>
+            </span>
+            <span className="vi-muted xs">{r.priceLabel} · {(r.ms / 1000).toFixed(1)}s · {r.status.toLowerCase()}</span>
+            <details>
+              <summary>Raw output</summary>
+              <pre>{r.output.slice(0, 4000)}{r.output.length > 4000 ? "\n…" : ""}</pre>
+            </details>
+          </li>
+        ))}
+        {blocked.map((b, i) => (
+          <li key={`b${i}`} className="is-blocked">
+            <span className="vi-receipt-main">
+              <b>Blocked: {b.provider}</b>
+              <code>{b.endpoint}</code>
+            </span>
+            <span className="vi-muted xs">{b.reason}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /* ---------- Screen (root) ---------- */
 
 export const Screen = defineComponent({
@@ -820,6 +976,8 @@ export const Screen = defineComponent({
         SubscriptionAudit.ref,
         BillSplit.ref,
         BudgetPlanner.ref,
+        PriceCompare.ref,
+        ToolReceipt.ref,
         NextSteps.ref,
       ]),
     ),

@@ -3,6 +3,7 @@
 import { createContext, useContext } from "react";
 import type { Dataset } from "../finance/types";
 import { fmtMoney } from "../finance/format";
+import type { MonidBlockedFrame, MonidRunFrame, MonidWalletFrame } from "../monid-frames";
 
 export type FinanceCtx = {
   ds: Dataset;
@@ -27,6 +28,19 @@ export function useFinance(): FinanceCtx {
   }
   return ctx;
 }
+
+/** Per-screen state: Monid runs streamed with this screen, and a price picked in PriceCompare. */
+export type ScreenCtx = {
+  runs: MonidRunFrame[];
+  wallet: MonidWalletFrame | null;
+  blocked: MonidBlockedFrame[];
+  picked: { store: string; price: number } | null;
+  pick: (p: { store: string; price: number } | null) => void;
+};
+
+export const ScreenContext = createContext<ScreenCtx>({ runs: [], wallet: null, blocked: [], picked: null, pick: () => {} });
+
+export const useScreen = () => useContext(ScreenContext);
 
 export function useMoney() {
   const { ds } = useFinance();

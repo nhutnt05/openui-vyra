@@ -9,12 +9,15 @@ import {
   Kpi,
   Kpis,
   NextSteps,
+  Offer,
+  PriceCompare,
   Screen,
   SpendingMap,
   Step,
   Suggest,
   SubscriptionAudit,
   Transactions,
+  ToolReceipt,
   Trend,
 } from "./components";
 
@@ -36,6 +39,9 @@ export const library = createLibrary({
     Item,
     BudgetPlanner,
     Envelope,
+    PriceCompare,
+    Offer,
+    ToolReceipt,
     NextSteps,
     Step,
   ],
@@ -44,5 +50,6 @@ export const library = createLibrary({
     { name: "Spending (reads the user's data)", components: ["SpendingMap", "Trend", "Transactions"] },
     { name: "Decisions", components: ["AffordabilityCheck", "SubscriptionAudit", "Suggest", "BudgetPlanner", "Envelope"] },
     { name: "Bills", components: ["BillSplit", "Item"] },
+    { name: "Live data via Monid tools", components: ["PriceCompare", "Offer", "ToolReceipt"] },
   ],
 });

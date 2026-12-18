@@ -5,15 +5,19 @@ import { fmtMoney } from "@/lib/finance/format";
 import { buildSampleDataset } from "@/lib/finance/sample-data";
 import type { Dataset } from "@/lib/finance/types";
 import { library } from "@/lib/vi-library";
-import { FinanceContext, type FinanceCtx } from "@/lib/vi-library/context";
+import { FinanceContext, ScreenContext, type FinanceCtx, type ScreenCtx } from "@/lib/vi-library/context";
+import { MonidReceipt } from "@/lib/vi-library/components";
+import { splitFrames, type Frame, type MonidBlockedFrame, type MonidRunFrame, type MonidWalletFrame } from "@/lib/monid-frames";
 import { Renderer } from "@openuidev/react-lang";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 
 type ScreenEntry = {
   id: string;
   question: string;
   image?: string;
   program: string;
+  /** Monid tool runs and wallet info streamed alongside the program. */
+  frames?: Frame[];
   streaming: boolean;
   error?: string;
 };
@@ -181,16 +185,16 @@ export default function VyraApp() {
           acc += dec.decode(value, { stream: true });
           const cut = acc.indexOf("\u0000");
           if (cut >= 0) {
-            update({ program: acc.slice(0, cut), streaming: false, error: acc.slice(cut + 1) });
+            update({ ...splitFrames(acc.slice(0, cut)), streaming: false, error: acc.slice(cut + 1) });
             return;
           }
           const now = performance.now();
           if (now - last > 40) {
             last = now;
-            update({ program: acc });
+            update(splitFrames(acc));
           }
         }
-        update({ program: acc, streaming: false });
+        update({ ...splitFrames(acc), streaming: false });
       } catch (e) {
         if ((e as Error).name === "AbortError") update({ streaming: false });
         else update({ streaming: false, error: (e as Error).message });
@@ -344,20 +348,42 @@ export default function VyraApp() {
               </div>
             )}
             {active && !active.program && active.streaming && <Skeleton />}
-            <div key={current} className="vy-screen-wrap">
-              <Renderer
-                response={active ? active.program : home}
-                library={library}
-                isStreaming={active?.streaming ?? false}
-                onAction={onAction}
-              />
-            </div>
+            <ScreenFrame key={current} frames={active?.frames}>
+              <div className="vy-screen-wrap">
+                <Renderer
+                  response={active ? active.program : home}
+                  library={library}
+                  isStreaming={active?.streaming ?? false}
+                  onAction={onAction}
+                />
+              </div>
+              {/* The model is asked to place ToolReceipt() itself; show it anyway if it forgot. */}
+              {active && !active.streaming && !/ToolReceipt\s*\(/.test(active.program) && active.frames?.some((f) => f.type !== "monid_wallet") && (
+                <div className="vi-grid vy-receipt-fallback"><MonidReceipt /></div>
+              )}
+            </ScreenFrame>
           </div>
         </main>
         {toastMsg && <div className="vy-toast">{toastMsg}</div>}
       </div>
     </FinanceContext.Provider>
   );
+}
+
+/** Holds one screen's Monid runs and the store price picked in PriceCompare. */
+function ScreenFrame({ frames, children }: { frames?: Frame[]; children: ReactNode }) {
+  const [picked, pick] = useState<ScreenCtx["picked"]>(null);
+  const value = useMemo<ScreenCtx>(() => {
+    const list = frames ?? [];
+    return {
+      runs: list.filter((f): f is MonidRunFrame => f.type === "monid_run"),
+      blocked: list.filter((f): f is MonidBlockedFrame => f.type === "monid_blocked"),
+      wallet: list.filter((f): f is MonidWalletFrame => f.type === "monid_wallet").at(-1) ?? null,
+      picked,
+      pick,
+    };
+  }, [frames, picked]);
+  return <ScreenContext.Provider value={value}>{children}</ScreenContext.Provider>;
 }
 
 function titleOf(s: ScreenEntry) {

@@ -12,6 +12,8 @@ Vyra is a personal finance app with no chat bubbles. You ask a money question, a
 | "Split this bill" (text or 📷 receipt photo) | A **bill splitter**. Tap faces on each line to say who had what, change the tip, then copy payment requests. |
 | "Plan my January budget" | An **envelope budget** built from last month's actuals, with sliders, a "left to assign" meter and a save button. |
 
+New here? The in-app guide at [`/docs`](https://vyra-nine-xi.vercel.app/docs) shows what to ask, how to bring your own data and how to connect an AI assistant.
+
 Every screen ends with follow-up chips, and every button inside a screen (Why?, Cut back, Help me cancel 3, Save up for it instead…) asks Vyra for the next screen. You tap and click; you only type when you want to.
 
 When an answer needs facts your statement doesn't have, such as today's price of a phone, how to cancel a service, or what `SQ *BLUESTONE LANE NY` is, Vyra's agent finds and pays for a tool through **Monid** and shows you the receipt. See [Live data through Monid](#live-data-through-monid).

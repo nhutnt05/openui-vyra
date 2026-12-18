@@ -207,8 +207,22 @@ async function runToolLoop(
   const state: MonidState = { known: new Map(), spent: 0, runs: 0, walletBefore: undefined };
   const frame = (f: Frame) => write(encodeFrame(f));
   const t0 = Date.now();
+  let program = "";
   try {
     await loop();
+    // A model can end the loop without drawing anything (e.g. after tools failed). Ask once more for the screen.
+    if (!/root\s*=/.test(program) && !signal.aborted) {
+      messages.push({
+        role: "system",
+        content:
+          "Now write the OpenUI Lang program for the screen, starting with root = Screen(...). Use what you already have; if a tool failed, say so in one Insight and fall back to the user's own numbers. Do not call tools.",
+      });
+      const res = await client.chat.completions.create({ model: MODEL, messages, tools, tool_choice: "none", stream: true }, { signal });
+      for await (const chunk of res) {
+        const text = chunk.choices[0]?.delta?.content;
+        if (text) write(text);
+      }
+    }
   } finally {
     if (state.runs > 0 && !signal.aborted) {
       const after = await monid.walletBalance(signal);
@@ -244,7 +258,10 @@ async function runToolLoop(
         if (d.function?.arguments) c.args += d.function.arguments;
       }
       const text = choice?.delta?.content;
-      if (text) write(text);
+      if (text) {
+        program += text;
+        write(text);
+      }
     }
     const ready = calls.filter((c) => c?.id && c.name);
     if (!ready.length) return;

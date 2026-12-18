@@ -88,7 +88,7 @@ export function ConnectAI({ open, onClose, webMcpTools }: { open: boolean; onClo
           <blockquote>Here&apos;s my bank statement. Use Vyra to show me where my money went last month.</blockquote>
           <p className="vy-connect-small">
             The assistant calls <code>analyze_finances</code> to read your spending and <code>open_in_vyra</code> to hand you a link that opens this
-            app with your data and the screen you asked for.
+            app with your data and the screen you asked for. <a href="/docs#assistant">Read the full guide</a>
           </p>
         </section>
 

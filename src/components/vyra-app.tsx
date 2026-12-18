@@ -556,6 +556,7 @@ next = NextSteps([Step("Where did my money go?", "Where did my money go last mon
           <div className="vy-foot">
             {mode === "demo" && <span className="vy-badge">Demo mode</span>}
             {mode === "live" && <span className="vy-badge live">Live</span>}
+            <a href="/docs" className="vy-guide">How to use Vyra</a>
             <span>Generative UI by <a href="https://www.openui.com" target="_blank" rel="noreferrer">OpenUI</a></span>
           </div>
         </aside>

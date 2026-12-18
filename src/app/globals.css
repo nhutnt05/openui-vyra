@@ -137,6 +137,7 @@ a { color: var(--blue); }
 .vy-history button.is-on { color: var(--rail-text); border-left-color: var(--rail-text); }
 .vy-foot { display: flex; flex-direction: column; gap: 8px; font-size: 12px; color: var(--rail-muted); }
 .vy-foot a { color: var(--rail-text); }
+.vy-foot .vy-guide { font-size: 14px; font-weight: 600; text-underline-offset: 3px; }
 .vy-badge { align-self: flex-start; padding: 2px 8px; border: 1px solid currentColor; border-radius: 99px; color: #e0b35c; font-weight: 600; }
 .vy-badge.live { color: #7fcc9d; }
 .vy-spin {

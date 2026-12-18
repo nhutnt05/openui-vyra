@@ -11,6 +11,8 @@ export type FinanceCtx = {
   savedBudget: Record<string, number> | null;
   saveBudget: (plan: Record<string, number>) => void;
   toast: (msg: string) => void;
+  /** Sets the category of every transaction from one merchant (as normalizeMerchant names it). */
+  recategorize: (merchant: string, category: string) => void;
 };
 
 export const FinanceContext = createContext<FinanceCtx | null>(null);
@@ -24,6 +26,7 @@ export function useFinance(): FinanceCtx {
       savedBudget: null,
       saveBudget: () => {},
       toast: () => {},
+      recategorize: () => {},
     };
   }
   return ctx;

@@ -1,6 +1,6 @@
 "use client";
 
-import { buildProfile, completeMonths, months as allMonths, parseStatementCsv, summarize, averages, monthLabel } from "@/lib/finance/analytics";
+import { buildProfile, completeMonths, months as allMonths, normalizeMerchant, parseStatementCsv, summarize, averages, monthLabel } from "@/lib/finance/analytics";
 import { fmtMoney } from "@/lib/finance/format";
 import { buildSampleDataset } from "@/lib/finance/sample-data";
 import type { Dataset } from "@/lib/finance/types";
@@ -9,7 +9,7 @@ import { FinanceContext, ScreenContext, type FinanceCtx, type ScreenCtx } from "
 import { MonidReceipt } from "@/lib/vi-library/components";
 import { splitFrames, type Frame, type MonidBlockedFrame, type MonidRunFrame, type MonidWalletFrame } from "@/lib/monid-frames";
 import { Renderer } from "@openuidev/react-lang";
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 type ScreenEntry = {
   id: string;
@@ -107,6 +107,8 @@ export default function VyraApp() {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [savedBudget, setSavedBudget] = useState<Record<string, number> | null>(() => LS.get("vyra:budget"));
   const [railOpen, setRailOpen] = useState(false);
+  const [sortable, setSortable] = useState(false);
+  const [sorting, setSorting] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const csvRef = useRef<HTMLInputElement>(null);
@@ -115,6 +117,11 @@ export default function VyraApp() {
   const toast = useCallback((msg: string) => {
     setToastMsg(msg);
     window.setTimeout(() => setToastMsg((m) => (m === msg ? null : m)), 2600);
+  }, []);
+
+  const updateDs = useCallback((next: Dataset) => {
+    setDs(next);
+    if (next.source === "upload") LS.set("vyra:dataset", next);
   }, []);
 
   const ctx: FinanceCtx = useMemo(
@@ -126,9 +133,37 @@ export default function VyraApp() {
         LS.set("vyra:budget", plan);
       },
       toast,
+      recategorize: (merchant, category) =>
+        updateDs({
+          ...ds,
+          txns: ds.txns.map((t) => (t.amount < 0 && normalizeMerchant(t.merchant) === merchant ? { ...t, category, catSource: "monid" as const } : t)),
+        }),
     }),
-    [ds, savedBudget, toast],
+    [ds, savedBudget, toast, updateDs],
   );
+
+  // Is the Monid merchant lookup configured on the server?
+  useEffect(() => {
+    fetch("/api/categorize")
+      .then((r) => r.json())
+      .then((j) => setSortable(!!j?.enabled))
+      .catch(() => setSortable(false));
+  }, []);
+
+  /** Spending merchants the keyword rules couldn't place, biggest first. */
+  const unknown = useMemo(() => {
+    const map = new Map<string, { name: string; sample: string; total: number; count: number }>();
+    for (const t of ds.txns) {
+      // Skip merchants a lookup already tried, so a second tap doesn't pay for the same search again.
+      if (t.category !== "Other" || t.amount >= 0 || t.catSource === "monid") continue;
+      const name = normalizeMerchant(t.merchant);
+      const m = map.get(name) ?? { name, sample: t.merchant, total: 0, count: 0 };
+      m.total += -t.amount;
+      m.count += 1;
+      map.set(name, m);
+    }
+    return [...map.values()].sort((a, b) => b.total - a.total);
+  }, [ds]);
 
   const home = useMemo(() => homeProgram(ds), [ds]);
   const active = screens.find((s) => s.id === current);
@@ -216,6 +251,48 @@ export default function VyraApp() {
     [send],
   );
 
+  const sortWithMonid = async () => {
+    if (sorting || !unknown.length) return;
+    setSorting(true);
+    try {
+      const res = await fetch("/api/categorize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ merchants: unknown.slice(0, 12) }),
+      });
+      const j = (await res.json()) as {
+        results?: { merchant: string; category: string; evidence: string; sourceUrl: string | null }[];
+        frames?: Frame[];
+        error?: { message?: string };
+      };
+      if (!res.ok || !j.results) throw new Error(j.error?.message ?? `Lookup failed (${res.status})`);
+      const found = new Map(j.results.map((r) => [r.merchant, r]));
+      const next = {
+        ...ds,
+        txns: ds.txns.map((t) => {
+          const r = t.category === "Other" && t.amount < 0 ? found.get(normalizeMerchant(t.merchant)) : undefined;
+          return r ? { ...t, category: r.category, catSource: "monid" as const, catNote: r.evidence || undefined, catUrl: r.sourceUrl ?? undefined } : t;
+        }),
+      };
+      updateDs(next);
+      const sorted = j.results.filter((r) => r.category !== "Other");
+      const moved = unknown.filter((u) => sorted.some((r) => r.merchant === u.name)).reduce((a, u) => a + u.total, 0);
+      const id = `s${Date.now()}`;
+      const program = `root = Screen(${q(`Sorted ${sorted.length} of ${Math.min(unknown.length, 12)} merchants`)}, [kpis, review, receipt, next], "Looked up with Monid web search. Change any category below.")
+kpis = Kpis([Kpi("Sorted", ${q(String(sorted.length))}, ${q(`of ${Math.min(unknown.length, 12)} unknown`)}, "good"), Kpi("Moved out of Other", ${q(fmtMoney(moved, ds.currency, { cents: false }))}, null, "neutral"), Kpi("Still Other", ${q(String(unknown.length - sorted.length))}, null, "neutral")])
+review = MerchantReview()
+receipt = ToolReceipt()
+next = NextSteps([Step("Where did my money go?", "Where did my money go last month?"), Step("Audit subscriptions", "Which subscriptions should I cancel?")])`;
+      setScreens((list) => [...list, { id, question: `Sort ${Math.min(unknown.length, 12)} unknown merchants with Monid`, program, frames: j.frames ?? [], streaming: false }]);
+      setCurrent(id);
+      setRailOpen(false);
+    } catch (e) {
+      toast((e as Error).message);
+    } finally {
+      setSorting(false);
+    }
+  };
+
   const onCsv = async (file: File) => {
     try {
       const text = await file.text();
@@ -272,6 +349,13 @@ export default function VyraApp() {
               <button type="button" onClick={() => csvRef.current?.click()}>Upload CSV</button>
               {ds.source === "upload" && <button type="button" onClick={resetSample}>Use sample</button>}
             </div>
+            {sortable && unknown.length > 0 && (
+              <div className="vy-account-btns">
+                <button type="button" onClick={() => void sortWithMonid()} disabled={sorting || busy} title="Look up merchants the built-in rules couldn't place, using Monid web search">
+                  {sorting ? "Looking up…" : `🔎 Sort ${unknown.length} unknown merchant${unknown.length > 1 ? "s" : ""} · Monid`}
+                </button>
+              </div>
+            )}
             <input ref={csvRef} type="file" accept=".csv,text/csv" hidden onChange={(e) => e.target.files?.[0] && onCsv(e.target.files[0])} />
           </div>
 

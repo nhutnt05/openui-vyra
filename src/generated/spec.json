@@ -2,7 +2,7 @@
   "root": "Screen",
   "components": {
     "Screen": {
-      "signature": "Screen(title: string, children: (Kpis | Insight | SpendingMap | Trend | Transactions | AffordabilityCheck | SubscriptionAudit | BillSplit | BudgetPlanner | PriceCompare | CancelPlan | ToolReceipt | NextSteps)[], subtitle?: string)",
+      "signature": "Screen(title: string, children: (Kpis | Insight | SpendingMap | Trend | Transactions | AffordabilityCheck | SubscriptionAudit | BillSplit | BudgetPlanner | PriceCompare | CancelPlan | MerchantReview | ToolReceipt | NextSteps)[], subtitle?: string)",
       "description": "The whole answer: one app screen. title: short screen title (≤ 6 words). children: blocks in reading order. subtitle: one line of context with the key number."
     },
     "Kpis": {
@@ -73,6 +73,10 @@
       "signature": "Cancel(name: string, steps: string[], sourceUrl?: string, runId?: string, tip?: string)",
       "description": "How to cancel one subscription, inside CancelPlan. name must match a subscription name from the data. steps: 2–5 short imperative steps taken from the monid_run search results. sourceUrl: the page the steps came from, copied exactly from the run output. runId: the monid_run that found it. tip: optional one-liner (e.g. use remaining credits first)."
     },
+    "MerchantReview": {
+      "signature": "MerchantReview(title?: string)",
+      "description": "Review of merchants Vyra categorized with a Monid web lookup (they didn't match its built-in rules). Reads the user's data; the user can change any category. Takes no data from you; title is optional."
+    },
     "ToolReceipt": {
       "signature": "ToolReceipt(note?: string)",
       "description": "Receipt of the paid Monid tools the agent ran for this screen: provider, endpoint, price, time and wallet balance. Takes no data from you; add ToolReceipt() near the end of any screen where you called monid_run. note is optional."
@@ -130,6 +134,7 @@
         "Offer",
         "CancelPlan",
         "Cancel",
+        "MerchantReview",
         "ToolReceipt"
       ]
     }
@@ -192,6 +197,9 @@
       "Cancel": {
         "$ref": "#/$defs/Cancel"
       },
+      "MerchantReview": {
+        "$ref": "#/$defs/MerchantReview"
+      },
       "ToolReceipt": {
         "$ref": "#/$defs/ToolReceipt"
       },
@@ -221,6 +229,7 @@
       "Offer",
       "CancelPlan",
       "Cancel",
+      "MerchantReview",
       "ToolReceipt",
       "NextSteps",
       "Step"
@@ -269,6 +278,9 @@
                 },
                 {
                   "$ref": "#/$defs/CancelPlan"
+                },
+                {
+                  "$ref": "#/$defs/MerchantReview"
                 },
                 {
                   "$ref": "#/$defs/ToolReceipt"
@@ -658,6 +670,16 @@
         ],
         "additionalProperties": false,
         "description": "How to cancel one subscription, inside CancelPlan. name must match a subscription name from the data. steps: 2–5 short imperative steps taken from the monid_run search results. sourceUrl: the page the steps came from, copied exactly from the run output. runId: the monid_run that found it. tip: optional one-liner (e.g. use remaining credits first)."
+      },
+      "MerchantReview": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Review of merchants Vyra categorized with a Monid web lookup (they didn't match its built-in rules). Reads the user's data; the user can change any category. Takes no data from you; title is optional."
       },
       "ToolReceipt": {
         "type": "object",

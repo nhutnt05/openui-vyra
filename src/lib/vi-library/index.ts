@@ -10,6 +10,7 @@ import {
   Item,
   Kpi,
   Kpis,
+  MerchantReview,
   NextSteps,
   Offer,
   PriceCompare,
@@ -45,6 +46,7 @@ export const library = createLibrary({
     Offer,
     CancelPlan,
     Cancel,
+    MerchantReview,
     ToolReceipt,
     NextSteps,
     Step,
@@ -54,6 +56,6 @@ export const library = createLibrary({
     { name: "Spending (reads the user's data)", components: ["SpendingMap", "Trend", "Transactions"] },
     { name: "Decisions", components: ["AffordabilityCheck", "SubscriptionAudit", "Suggest", "BudgetPlanner", "Envelope"] },
     { name: "Bills", components: ["BillSplit", "Item"] },
-    { name: "Live data via Monid tools", components: ["PriceCompare", "Offer", "CancelPlan", "Cancel", "ToolReceipt"] },
+    { name: "Live data via Monid tools", components: ["PriceCompare", "Offer", "CancelPlan", "Cancel", "MerchantReview", "ToolReceipt"] },
   ],
 });

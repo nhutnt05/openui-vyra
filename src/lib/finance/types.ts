@@ -6,6 +6,11 @@ export type Txn = {
   /** Negative = money out, positive = money in. */
   amount: number;
   category: string;
+  /** Set when the category came from a Monid lookup (not the keyword rules). */
+  catSource?: "monid";
+  /** Short evidence for that category, and the page it came from. */
+  catNote?: string;
+  catUrl?: string;
 };
 
 export type Dataset = {

@@ -11,10 +11,11 @@ import {
   lastDate,
   merchantsIn,
   monthLabel,
+  normalizeMerchant,
   months as allMonths,
   summarize,
 } from "../finance/analytics";
-import { categoryMeta } from "../finance/categories";
+import { CATEGORIES, categoryMeta } from "../finance/categories";
 import { fmtDate, fmtPct } from "../finance/format";
 import { Bars, LineChart, Sparkline, squarify } from "./charts";
 import { useFinance, useMoney, useScreen } from "./context";
@@ -1033,6 +1034,70 @@ export const CancelPlan = defineComponent({
   },
 });
 
+/* ---------- Merchants sorted with Monid ---------- */
+
+export const MerchantReview = defineComponent({
+  name: "MerchantReview",
+  description:
+    "Review of merchants Vyra categorized with a Monid web lookup (they didn't match its built-in rules). Reads the user's data; the user can change any category. Takes no data from you; title is optional.",
+  props: z.object({ title: z.string().optional() }),
+  component: function MerchantReviewView({ props }) {
+    const { ds, recategorize } = useFinance();
+    const money = useMoney();
+    const rows = useMemo(() => {
+      const map = new Map<string, { name: string; category: string; note?: string; url?: string; total: number; count: number }>();
+      for (const t of ds.txns) {
+        if (t.catSource !== "monid") continue;
+        const name = normalizeMerchant(t.merchant);
+        const r = map.get(name) ?? { name, category: t.category, note: t.catNote, url: t.catUrl, total: 0, count: 0 };
+        r.total += -t.amount;
+        r.count += 1;
+        map.set(name, r);
+      }
+      return [...map.values()].sort((a, b) => b.total - a.total);
+    }, [ds]);
+    const options = Object.keys(CATEGORIES).filter((c) => c !== "Income" && c !== "Savings");
+    const left = new Set(ds.txns.filter((t) => t.category === "Other" && t.amount < 0).map((t) => normalizeMerchant(t.merchant))).size;
+    return (
+      <section className="vi-card vi-span-2">
+        <header className="vi-card-head">
+          <div>
+            <div className="vi-eyebrow">{props.title ?? "Merchants sorted with Monid"}</div>
+            <div className="vi-big sm">
+              {rows.filter((r) => r.category !== "Other").length} sorted
+              <span className="vi-muted xs"> · {left} still in Other</span>
+            </div>
+          </div>
+        </header>
+        {!rows.length && <div className="vi-muted">No merchants have been looked up yet. Upload a statement and tap “Sort with Monid”.</div>}
+        <ul className="vi-merchant-review">
+          {rows.map((r) => {
+            const meta = categoryMeta(r.category);
+            const url = safeUrl(r.url);
+            return (
+              <li key={r.name}>
+                <span className="vi-txn-ico" style={{ background: meta.color }}>{meta.emoji}</span>
+                <span className="vi-txn-main">
+                  <b>{r.name}</b>
+                  <small>
+                    {r.count}× · {money(r.total)}{r.note ? ` · “${r.note}”` : ""}
+                    {url && <> · <a href={url} target="_blank" rel="noopener noreferrer">{hostOf(url)} ↗</a></>}
+                  </small>
+                </span>
+                <select value={r.category} onChange={(e) => recategorize(r.name, e.target.value)} aria-label={`Category for ${r.name}`}>
+                  {options.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    );
+  },
+});
+
 export const ToolReceipt = defineComponent({
   name: "ToolReceipt",
   description:
@@ -1119,6 +1184,7 @@ export const Screen = defineComponent({
         BudgetPlanner.ref,
         PriceCompare.ref,
         CancelPlan.ref,
+        MerchantReview.ref,
         ToolReceipt.ref,
         NextSteps.ref,
       ]),

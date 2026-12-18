@@ -421,3 +421,8 @@ input[type="range"]::-moz-range-thumb {
 .vi-cancel-src a { color: var(--vi-accent); text-decoration: none; }
 .vi-cancel-src .ok { color: var(--vi-good); }
 .vi-cancel-src .warn { color: var(--vi-warn); }
+.vi-merchant-review { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.vi-merchant-review li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--vi-border); }
+.vi-merchant-review li:last-child { border-bottom: 0; }
+.vi-merchant-review a { color: var(--vi-accent); text-decoration: none; }
+.vi-merchant-review select { border: 1px solid var(--vi-border-strong); background: var(--vi-surface); color: var(--vi-text); border-radius: 10px; padding: 6px 8px; font: inherit; font-size: 13px; }

@@ -12,6 +12,7 @@ export const CATEGORIES: Record<string, { color: string; emoji: string }> = {
   Entertainment: { color: "#FD79A8", emoji: "🎟️" },
   Fitness: { color: "#74B9FF", emoji: "🏋️" },
   Gifts: { color: "#E84393", emoji: "🎁" },
+  Insurance: { color: "#636E72", emoji: "🛡️" },
   Savings: { color: "#12A66B", emoji: "🏦" },
   Other: { color: "#95A5A6", emoji: "•" },
   Income: { color: "#2ECC71", emoji: "💰" },
@@ -52,11 +53,11 @@ export function categorize(merchant: string, amount: number): string {
 export function subscriptionKind(name: string): string {
   if (/netflix|hulu|disney|max|hbo|prime video|youtube/i.test(name)) return "Streaming video";
   if (/spotify|apple music|tidal|audible/i.test(name)) return "Audio";
-  if (/peloton|gym|fitness|planet fitness|equinox|strava/i.test(name)) return "Fitness";
+  if (/peloton|gym|fitness|planet fitness|equinox|strava|classpass/i.test(name)) return "Fitness";
   if (/icloud|google storage|dropbox/i.test(name)) return "Cloud storage";
   if (/chatgpt|openai|claude|adobe|notion|figma/i.test(name)) return "Work tools";
   if (/nytimes|new york times|substack|patreon|medium/i.test(name)) return "News & reading";
-  if (/metro|transit|mta|pass/i.test(name)) return "Transit pass";
+  if (/metro|transit|mta|\bpass\b/i.test(name)) return "Transit pass";
   if (/duolingo|masterclass|coursera/i.test(name)) return "Learning";
   return "Other";
 }

@@ -28,6 +28,33 @@ const propsOf = <P,>(list: unknown): P[] =>
     .map((x) => x.props);
 const num = (v: unknown, d = 0) => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v.trim() && Number.isFinite(Number(v)) ? Number(v) : d);
 
+/**
+ * A number that runs to its new value (about 240ms) when the user changes something,
+ * so they see what moved. No motion on first render or with reduced motion.
+ */
+function Rolled({ value, format }: { value: number; format: (n: number) => string }) {
+  const [shown, setShown] = useState(value);
+  const from = useRef(value);
+  useEffect(() => {
+    const start = from.current;
+    from.current = value;
+    if (start === value || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      setShown(value);
+      return;
+    }
+    const t0 = performance.now();
+    let raf = 0;
+    const tick = (t: number) => {
+      const k = Math.min((t - t0) / 240, 1);
+      setShown(start + (value - start) * (1 - Math.pow(1 - k, 3)));
+      if (k < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [value]);
+  return <span className="vi-rolled">{format(shown)}</span>;
+}
+
 function useAsk() {
   const trigger = useTriggerAction();
   const streaming = useIsStreaming();
@@ -136,7 +163,7 @@ export const NextSteps = defineComponent({
       <div className="vi-next">
         {steps.map((s, i) => (
           <button key={i} type="button" className="vi-chip" onClick={() => ask(s.prompt || s.label)}>
-            {s.label} <span aria-hidden>→</span>
+            {s.label}
           </button>
         ))}
       </div>
@@ -203,7 +230,6 @@ export const SpendingMap = defineComponent({
           <div className="vi-treemap">
             {rects.map((r) => {
               const meta = categoryMeta(r.key);
-              const big = r.w * r.h > 220;
               return (
                 <button
                   key={r.key}
@@ -215,7 +241,7 @@ export const SpendingMap = defineComponent({
                 >
                   {r.w * r.h > 40 && (
                     <span className="vi-tile-in">
-                      {r.h > 16 && r.w > 9 && <span className="vi-tile-name">{big && <em>{meta.emoji}</em>}{r.key}</span>}
+                      {r.h > 16 && r.w > 9 && <span className="vi-tile-name">{r.key}</span>}
                       {r.h > 6 && r.w > 6 && <span className="vi-tile-amt">{money(r.value, { cents: false })}</span>}
                     </span>
                   )}
@@ -340,7 +366,7 @@ export const Transactions = defineComponent({
         <ul className="vi-txns">
           {shown.map((t) => (
             <li key={t.id}>
-              <span className="vi-txn-ico" style={{ background: categoryMeta(t.category).color }}>{categoryMeta(t.category).emoji}</span>
+              <span className="vi-txn-ico" style={{ background: categoryMeta(t.category).color }} aria-hidden />
               <span className="vi-txn-main">
                 <b>{t.merchant}</b>
                 <small>{fmtDate(t.date)} · {t.category}</small>
@@ -434,7 +460,7 @@ export const AffordabilityCheck = defineComponent({
         <header className="vi-card-head">
           <div>
             <div className="vi-eyebrow">Can you afford it?</div>
-            <div className="vi-big">{props.item} <span className="vi-muted">{money(price, { cents: false })}</span></div>
+            <div className="vi-big">{props.item} <span className="vi-muted"><Rolled value={price} format={(n) => money(n, { cents: false })} /></span></div>
             {picked && <span className="vi-tag good">Live price · {picked.store}</span>}
           </div>
           <div className={`vi-verdict v-${verdict}`}>
@@ -466,8 +492,8 @@ export const AffordabilityCheck = defineComponent({
               </>
             )}
             <div className="vi-afford-stats">
-              <div><small>Upfront</small><b>{money(upfront, { cents: false })}</b></div>
-              <div><small>Monthly</small><b>{payment ? money(payment) : "—"}</b></div>
+              <div><small>Upfront</small><b><Rolled value={upfront} format={(n) => money(n, { cents: false })} /></b></div>
+              <div><small>Monthly</small><b>{payment ? <Rolled value={payment} format={(n) => money(n, { cents: true })} /> : "—"}</b></div>
               <div><small>Interest</small><b>{interest > 0.5 ? money(interest, { cents: false }) : "—"}</b></div>
               <div><small>Of your spare cash</small><b className={share > 0.3 ? "bad" : ""}>{payment ? `${Math.round(share * 100)}%` : "—"}</b></div>
             </div>
@@ -575,7 +601,7 @@ export const SubscriptionAudit = defineComponent({
         <div className="vi-sticky">
           <div>
             <div className="vi-muted xs">Cancelling {cancel.size} of {subs.length}</div>
-            <div className="vi-big sm good">Save {money(saving)}/mo · {money(saving * 12, { cents: false })}/yr</div>
+            <div className="vi-big sm good">Save <Rolled value={saving} format={(n) => money(n, { cents: true })} />/mo, <Rolled value={saving * 12} format={(n) => money(n, { cents: false })} />/yr</div>
           </div>
           <button
             type="button"
@@ -595,7 +621,7 @@ const OVERLAP_KINDS = new Set(["Streaming video", "Audio", "Fitness", "Cloud sto
 
 /* ---------- BillSplit ---------- */
 
-const AVATAR_COLORS = ["#6C5CE7", "#00B894", "#E17055", "#0984E3", "#E84393", "#FDCB6E", "#00CEC9", "#636E72"];
+const AVATAR_COLORS = ["#25467A", "#2F6B4F", "#9C3A2E", "#6A4C8C", "#8A5D0C", "#2D6E7A", "#8E3B5E", "#56625D"];
 
 export const BillSplit = defineComponent({
   name: "BillSplit",
@@ -643,7 +669,7 @@ export const BillSplit = defineComponent({
         <header className="vi-card-head">
           <div>
             <div className="vi-eyebrow">Split the bill</div>
-            <div className="vi-big">{props.title} <span className="vi-muted">{money(total, { cents: true })}</span></div>
+            <div className="vi-big">{props.title} <span className="vi-muted"><Rolled value={total} format={(n) => money(n, { cents: true })} /></span></div>
           </div>
           <div className="vi-seg">
             {[0, 10, 15, 18, 20].map((t) => (
@@ -688,7 +714,7 @@ export const BillSplit = defineComponent({
               <div key={p} className="vi-owed-row">
                 <span className="vi-av on" style={{ ["--c" as any]: AVATAR_COLORS[pi % AVATAR_COLORS.length] }}>{p.slice(0, 2)}</span>
                 <span className="vi-owed-name">{p}{p === payer && <small> paid</small>}</span>
-                <b>{money(owed[p] ?? 0, { cents: true })}</b>
+                <b><Rolled value={owed[p] ?? 0} format={(n) => money(n, { cents: true })} /></b>
               </div>
             ))}
             <button
@@ -747,7 +773,7 @@ export const BudgetPlanner = defineComponent({
           </div>
           <div className={`vi-left ${Math.abs(left) < step ? "ok" : left < 0 ? "over" : ""}`}>
             <small>{left < 0 ? "Over by" : "Left to assign"}</small>
-            <b>{money(Math.abs(left), { cents: false })}</b>
+            <b><Rolled value={Math.abs(left)} format={(n) => money(n, { cents: false })} /></b>
           </div>
         </header>
         <div className="vi-assign-bar">
@@ -764,7 +790,7 @@ export const BudgetPlanner = defineComponent({
             return (
               <div key={e.category} className="vi-env">
                 <div className="vi-env-top">
-                  <span className="vi-env-name"><em style={{ background: meta.color }}>{e.category === "Savings" ? "🏦" : meta.emoji}</em>{e.category}</span>
+                  <span className="vi-env-name"><em style={{ background: meta.color }} aria-hidden />{e.category}</span>
                   <span className="vi-stepper">
                     <button type="button" onClick={() => set(e.category, v - step * 5)}>−</button>
                     <b>{money(v, { cents: false })}</b>
@@ -898,12 +924,15 @@ export const PriceCompare = defineComponent({
 export const Cancel = defineComponent({
   name: "Cancel",
   description:
-    "How to cancel one subscription, inside CancelPlan. name must match a subscription name from the data. steps: 2–5 short imperative steps taken from the monid_run search results. sourceUrl: the page the steps came from, copied exactly from the run output. runId: the monid_run that found it. tip: optional one-liner (e.g. use remaining credits first).",
+    "How to cancel one subscription, inside CancelPlan. name must match a subscription name from the data. steps: 2–5 short imperative steps taken from the monid_run search results. sourceUrl: the page the steps came from, copied exactly from the run output. runId: the monid_run that found it. listedPrice: the monthly price the service lists today for the user's plan, a number copied from the run output (omit if not in it). cheaperPlan / cheaperPrice: a cheaper plan of the same service and its monthly price from the run output, if one exists. tip: optional one-liner (e.g. use remaining credits first).",
   props: z.object({
     name: z.string(),
     steps: z.array(z.string()),
     sourceUrl: z.string().optional(),
     runId: z.string().optional(),
+    listedPrice: z.number().optional(),
+    cheaperPlan: z.string().optional(),
+    cheaperPrice: z.number().optional(),
     tip: z.string().optional(),
   }),
   component: () => null,
@@ -923,100 +952,163 @@ const nextCharge = (last: string) => {
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
 };
 
+type Outcome = { kind: "cancelled" } | { kind: "downgraded"; plan: string; price: number };
+const OUTCOMES_KEY = "vyra:cancel-plan";
+
+/** ✓ / ⚠ / nothing, for a number the model copied from a Monid run. */
+function Check({ ok }: { ok: boolean | null }) {
+  if (ok === null) return null;
+  return <span className={`vi-check ${ok ? "ok" : "warn"}`} title={ok ? "Found in the Monid search results" : "Not found in the Monid search results"}>{ok ? "✓" : "⚠"}</span>;
+}
+
 export const CancelPlan = defineComponent({
   name: "CancelPlan",
   description:
-    "Step-by-step cancellation checklist for subscriptions the user chose to cancel. items: Cancel(name, steps, sourceUrl?, runId?, tip?) per service. Monthly price and next charge date come from the user's data (don't write them). With Monid AVAILABLE, find steps with a web search monid_run per service and pass its runId and sourceUrl; otherwise give general steps without a source.",
+    "Step-by-step cancellation checklist for subscriptions the user chose to cancel, with the price each service lists today and a cheaper plan to downgrade to instead. items: Cancel(...) per service. What the user pays and the next charge date come from the user's data (don't write them). With Monid AVAILABLE, find steps and plan prices with a web search monid_run per service and pass its runId, sourceUrl and the prices; otherwise give general steps without a source or prices.",
   props: z.object({ items: z.array(Cancel.ref) }),
   component: function CancelPlanView({ props }) {
     const { ds, toast } = useFinance();
     const money = useMoney();
     const { runs } = useScreen();
     const subs = useMemo(() => detectSubscriptions(ds), [ds]);
-    const items = propsOf<{ name: string; steps?: string[]; sourceUrl?: string; runId?: string; tip?: string }>(props.items).filter((i) => i.name);
+    const items = propsOf<{
+      name: string;
+      steps?: string[];
+      sourceUrl?: string;
+      runId?: string;
+      listedPrice?: number;
+      cheaperPlan?: string;
+      cheaperPrice?: number;
+      tip?: string;
+    }>(props.items).filter((i) => i.name);
     const [ticked, setTicked] = useState<Record<string, boolean>>({});
-    const [done, setDone] = useState<string[]>(() => {
+    const [outcomes, setOutcomes] = useState<Record<string, Outcome>>(() => {
       try {
-        return JSON.parse(localStorage.getItem("vyra:cancelled") ?? "[]");
+        return JSON.parse(localStorage.getItem(OUTCOMES_KEY) ?? "{}");
       } catch {
-        return [];
+        return {};
       }
     });
-    const markDone = (name: string, on: boolean) => {
-      const next = on ? [...new Set([...done, name])] : done.filter((n) => n !== name);
-      setDone(next);
+    const setOutcome = (name: string, o: Outcome | null) => {
+      const next = { ...outcomes };
+      if (o) next[name] = o;
+      else delete next[name];
+      setOutcomes(next);
       try {
-        localStorage.setItem("vyra:cancelled", JSON.stringify(next));
+        localStorage.setItem(OUTCOMES_KEY, JSON.stringify(next));
       } catch {
         /* storage unavailable */
       }
-      if (on) toast(`${name} marked as cancelled`);
+      if (o) toast(o.kind === "cancelled" ? `${name} marked as cancelled` : `${name} switched to ${o.plan}`);
     };
     const rows = items.map((it) => {
       const sub = subs.find((s) => s.name.toLowerCase() === it.name.toLowerCase() || s.name.toLowerCase().includes(it.name.toLowerCase()));
       const run = runs.find((r) => r.runId && r.runId === it.runId);
+      const nums = run ? numbersIn(run.output) : [];
       const url = safeUrl(it.sourceUrl);
       const found = run && url ? urlsIn(run.output).some((u) => u === url || hostOf(u) === hostOf(url)) : null;
-      return { ...it, sub, run, url, found };
+      const listed = num(it.listedPrice) > 0 ? num(it.listedPrice) : null;
+      const cheaper = num(it.cheaperPrice) > 0 && it.cheaperPlan ? num(it.cheaperPrice) : null;
+      return {
+        ...it,
+        key: sub?.name ?? it.name,
+        sub,
+        run,
+        url,
+        found,
+        listed,
+        listedOk: listed !== null && run ? foundIn(nums, listed) : null,
+        cheaper,
+        cheaperOk: cheaper !== null && run ? foundIn(nums, cheaper) : null,
+      };
     });
-    const total = rows.reduce((a, r) => a + (r.sub?.amount ?? 0), 0);
-    const saved = rows.filter((r) => done.includes(r.sub?.name ?? r.name)).reduce((a, r) => a + (r.sub?.amount ?? 0), 0);
-    const doneCount = rows.filter((r) => done.includes(r.sub?.name ?? r.name)).length;
+    const pays = (r: (typeof rows)[number]) => r.sub?.amount ?? 0;
+    const savingOf = (r: (typeof rows)[number]) => {
+      const o = outcomes[r.key];
+      if (!o) return 0;
+      return o.kind === "cancelled" ? pays(r) : Math.max(pays(r) - o.price, 0);
+    };
+    const total = rows.reduce((a, r) => a + pays(r), 0);
+    const saved = rows.reduce((a, r) => a + savingOf(r), 0);
+    const doneCount = rows.filter((r) => outcomes[r.key]).length;
     return (
       <section className="vi-card vi-span-2">
         <header className="vi-card-head">
           <div>
-            <div className="vi-eyebrow">Cancellation checklist</div>
+            <div className="vi-eyebrow">Cancel or downgrade</div>
             <div className="vi-big">
               {money(total)}<span className="vi-muted">/mo · {money(total * 12, { cents: false })}/yr to win back</span>
             </div>
           </div>
           <div className={`vi-left ${doneCount === rows.length && rows.length ? "ok" : ""}`}>
-            <small>Cancelled {doneCount} of {rows.length}</small>
-            <b>{money(saved)}/mo</b>
+            <small>Done {doneCount} of {rows.length}</small>
+            <b><Rolled value={saved} format={(n) => money(n, { cents: true })} />/mo</b>
           </div>
         </header>
         <div className="vi-cancels">
           {rows.map((r) => {
-            const key = r.sub?.name ?? r.name;
-            const isDone = done.includes(key);
+            const o = outcomes[r.key];
             const steps = (Array.isArray(r.steps) ? r.steps : []).filter(Boolean).map(String);
+            const rise = r.listed !== null && r.sub ? r.listed - r.sub.amount : 0;
+            const base = r.listed ?? pays(r);
+            const showCheaper = r.cheaper !== null && r.cheaper < base - 0.005;
             return (
-              <div key={r.name} className={`vi-cancel ${isDone ? "is-done" : ""}`}>
+              <div key={r.name} className={`vi-cancel ${o ? "is-done" : ""}`}>
                 <div className="vi-cancel-top">
                   <span className="vi-sub-logo">{r.name[0]}</span>
                   <span className="vi-sub-main">
-                    <b>{r.sub?.name ?? r.name}</b>
+                    <b>{r.key}{o?.kind === "downgraded" && <span className="vi-tag good">Now on {o.plan}</span>}</b>
                     <small>
                       {r.sub
-                        ? `${money(r.sub.amount)}/mo · next charge ~${fmtDate(nextCharge(r.sub.lastCharge))}, cancel before then`
+                        ? `You pay ${money(r.sub.amount)}/mo · next charge ~${fmtDate(nextCharge(r.sub.lastCharge))}, cancel before then`
                         : "Not found in your recurring charges"}
                     </small>
                   </span>
-                  <button type="button" className={`vi-btn ${isDone ? "ghost" : ""}`} onClick={() => markDone(key, !isDone)}>
-                    {isDone ? "Undo" : "Mark cancelled"}
+                  <button type="button" className={`vi-btn ${o ? "ghost" : ""}`} onClick={() => setOutcome(r.key, o ? null : { kind: "cancelled" })}>
+                    {o ? "Undo" : "Mark cancelled"}
                   </button>
                 </div>
-                <ol className="vi-steps">
-                  {steps.map((s, i) => {
-                    const id = `${r.name}#${i}`;
-                    return (
-                      <li key={id}>
-                        <label>
-                          <input type="checkbox" checked={isDone || !!ticked[id]} onChange={(e) => setTicked((t) => ({ ...t, [id]: e.target.checked }))} />
-                          <span>{s}</span>
-                        </label>
-                      </li>
-                    );
-                  })}
-                </ol>
+                {r.listed !== null && (
+                  <div className="vi-cancel-price">
+                    Listed today: <b>{money(r.listed)}/mo</b> <Check ok={r.listedOk} />
+                    {r.sub && Math.abs(rise) > 0.005 && (
+                      <span className={rise > 0 ? "rise" : ""}>
+                        {rise > 0
+                          ? ` · ${money(rise)} more than your last charge — your next bill may go up`
+                          : ` · ${money(-rise)} less than your last charge`}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {showCheaper && !o && (
+                  <div className="vi-downgrade">
+                    <span>
+                      Or keep it cheaper: <b>{r.cheaperPlan}</b> at {money(r.cheaper!)}/mo <Check ok={r.cheaperOk} />
+                      <small> · saves {money(base - r.cheaper!)}/mo vs {r.listed !== null ? "the listed price" : "what you pay"}</small>
+                    </span>
+                    <button type="button" className="vi-btn ghost" onClick={() => setOutcome(r.key, { kind: "downgraded", plan: r.cheaperPlan!, price: r.cheaper! })}>
+                      Downgrade instead
+                    </button>
+                  </div>
+                )}
+                {o?.kind !== "downgraded" && (
+                  <ol className="vi-steps">
+                    {steps.map((s, i) => {
+                      const id = `${r.name}#${i}`;
+                      return (
+                        <li key={id}>
+                          <label>
+                            <input type="checkbox" checked={!!o || !!ticked[id]} onChange={(e) => setTicked((t) => ({ ...t, [id]: e.target.checked }))} />
+                            <span>{s}</span>
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )}
                 {r.tip && <div className="vi-cancel-tip">💡 {r.tip}</div>}
                 <div className="vi-cancel-src">
-                  {r.url ? (
-                    <a href={r.url} target="_blank" rel="noopener noreferrer">{hostOf(r.url)} ↗</a>
-                  ) : (
-                    <span>No source link</span>
-                  )}
+                  {r.url ? <a href={r.url} target="_blank" rel="noopener noreferrer">{hostOf(r.url)} ↗</a> : <span>No source link</span>}
                   <span className={r.found === true ? "ok" : "warn"}>
                     {r.found === true
                       ? `✓ found via Monid · ${r.run!.providerName ?? r.run!.provider}`
@@ -1076,7 +1168,7 @@ export const MerchantReview = defineComponent({
             const url = safeUrl(r.url);
             return (
               <li key={r.name}>
-                <span className="vi-txn-ico" style={{ background: meta.color }}>{meta.emoji}</span>
+                <span className="vi-txn-ico" style={{ background: meta.color }} aria-hidden />
                 <span className="vi-txn-main">
                   <b>{r.name}</b>
                   <small>
@@ -1112,53 +1204,58 @@ export const ToolReceipt = defineComponent({
 export function MonidReceipt({ note, streaming = false }: { note?: string; streaming?: boolean }) {
   const { runs, wallet, blocked } = useScreen();
   if (!runs.length && !blocked.length) {
-    return streaming ? null : <section className="vi-card vi-receipt"><div className="vi-muted xs">No paid tools were used for this screen.</div></section>;
+    return streaming ? null : <div className="vi-muted xs">No paid tools were used for this screen.</div>;
   }
   const worst = runs.reduce((a, r) => a + (r.cost ?? 0), 0);
   const actual = wallet && wallet.before !== null && wallet.after !== null ? wallet.before - wallet.after : null;
   const usd = (n: number) => `$${n < 0.01 ? n.toFixed(4) : n.toFixed(3)}`;
   return (
-    <section className="vi-card vi-span-2 vi-receipt">
-      <header className="vi-card-head">
-        <div>
-          <div className="vi-eyebrow">Agent receipt · tools via Monid</div>
-          <div className="vi-big sm">
-            {actual !== null ? usd(Math.max(actual, 0)) : `≤ ${usd(worst)}`}
-            <span className="vi-muted xs"> {actual !== null ? "charged to the Monid wallet" : "max, from listed prices"} for this answer</span>
-          </div>
-          {note && <div className="vi-muted">{note}</div>}
-        </div>
-        {wallet?.after != null && (
-          <div className="vi-source ok">
-            <small>Wallet balance</small>
-            <b>${wallet.after.toFixed(wallet.after < 100 ? 3 : 2)} {wallet.currency !== "USD" ? wallet.currency : ""}</b>
-          </div>
-        )}
-      </header>
+    <section className="vi-receipt" aria-label="Receipt for the paid tools used on this screen">
+      <div className="vi-receipt-head">
+        <b>MONID</b>
+        <small>Tools the agent paid for to answer this</small>
+      </div>
       <ul className="vi-receipt-rows">
         {runs.map((r, i) => (
           <li key={r.runId || i}>
-            <span className="vi-receipt-main">
-              <b>{r.providerName ?? r.provider}</b>
-              <code>{r.endpoint}</code>
-            </span>
-            <span className="vi-muted xs">{r.priceLabel} · {(r.ms / 1000).toFixed(1)}s · {r.status.toLowerCase()}</span>
+            <div className="vi-receipt-line">
+              <span>{r.providerName ?? r.provider}</span>
+              <span className="lead" />
+              <b>{r.cost !== null ? usd(r.cost) : "n/a"}</b>
+            </div>
+            <div className="vi-receipt-meta">{r.endpoint}, {r.priceLabel}, {(r.ms / 1000).toFixed(1)}s, {r.status.toLowerCase()}</div>
             <details>
-              <summary>Raw output</summary>
+              <summary>Show raw output</summary>
               <pre>{r.output.slice(0, 4000)}{r.output.length > 4000 ? "\n…" : ""}</pre>
             </details>
           </li>
         ))}
         {blocked.map((b, i) => (
           <li key={`b${i}`} className="is-blocked">
-            <span className="vi-receipt-main">
-              <b>Blocked: {b.provider}</b>
-              <code>{b.endpoint}</code>
-            </span>
-            <span className="vi-muted xs">{b.reason}</span>
+            <div className="vi-receipt-line">
+              <span>{b.provider}</span>
+              <span className="lead" />
+              <b>not run</b>
+            </div>
+            <div className="vi-receipt-meta">{b.reason}</div>
           </li>
         ))}
       </ul>
+      <div className="vi-receipt-totals">
+        <div className="vi-receipt-line">
+          <span>{actual !== null ? "Charged" : "Up to"}</span>
+          <span className="lead" />
+          <b>{usd(actual !== null ? Math.max(actual, 0) : worst)}</b>
+        </div>
+        {wallet?.after != null && (
+          <div className="vi-receipt-line">
+            <span>Wallet balance</span>
+            <span className="lead" />
+            <span>${wallet.after.toFixed(wallet.after < 100 ? 3 : 2)}{wallet.currency !== "USD" ? ` ${wallet.currency}` : ""}</span>
+          </div>
+        )}
+      </div>
+      {note && <div className="vi-receipt-note">{note}</div>}
     </section>
   );
 }

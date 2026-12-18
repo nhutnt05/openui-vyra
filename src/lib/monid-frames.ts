@@ -30,7 +30,18 @@ export type MonidWalletFrame = {
 
 export type MonidBlockedFrame = { type: "monid_blocked"; provider: string; endpoint: string; reason: string };
 
-export type Frame = MonidRunFrame | MonidWalletFrame | MonidBlockedFrame;
+/** One thing the agent started doing, shown live while the screen is being built. */
+export type StepFrame = {
+  type: "step";
+  /** "data" reads the user's own transactions; "monid" goes out to a paid tool. */
+  kind: "data" | "monid";
+  label: string;
+  detail?: string;
+  /** Milliseconds since the question was received. */
+  at: number;
+};
+
+export type Frame = MonidRunFrame | MonidWalletFrame | MonidBlockedFrame | StepFrame;
 
 export const encodeFrame = (f: Frame) => `${FRAME}${JSON.stringify(f)}\n`;
 

@@ -67,11 +67,11 @@
     },
     "CancelPlan": {
       "signature": "CancelPlan(items: Cancel[])",
-      "description": "Step-by-step cancellation checklist for subscriptions the user chose to cancel. items: Cancel(name, steps, sourceUrl?, runId?, tip?) per service. Monthly price and next charge date come from the user's data (don't write them). With Monid AVAILABLE, find steps with a web search monid_run per service and pass its runId and sourceUrl; otherwise give general steps without a source."
+      "description": "Step-by-step cancellation checklist for subscriptions the user chose to cancel, with the price each service lists today and a cheaper plan to downgrade to instead. items: Cancel(...) per service. What the user pays and the next charge date come from the user's data (don't write them). With Monid AVAILABLE, find steps and plan prices with a web search monid_run per service and pass its runId, sourceUrl and the prices; otherwise give general steps without a source or prices."
     },
     "Cancel": {
-      "signature": "Cancel(name: string, steps: string[], sourceUrl?: string, runId?: string, tip?: string)",
-      "description": "How to cancel one subscription, inside CancelPlan. name must match a subscription name from the data. steps: 2–5 short imperative steps taken from the monid_run search results. sourceUrl: the page the steps came from, copied exactly from the run output. runId: the monid_run that found it. tip: optional one-liner (e.g. use remaining credits first)."
+      "signature": "Cancel(name: string, steps: string[], sourceUrl?: string, runId?: string, listedPrice?: number, cheaperPlan?: string, cheaperPrice?: number, tip?: string)",
+      "description": "How to cancel one subscription, inside CancelPlan. name must match a subscription name from the data. steps: 2–5 short imperative steps taken from the monid_run search results. sourceUrl: the page the steps came from, copied exactly from the run output. runId: the monid_run that found it. listedPrice: the monthly price the service lists today for the user's plan, a number copied from the run output (omit if not in it). cheaperPlan / cheaperPrice: a cheaper plan of the same service and its monthly price from the run output, if one exists. tip: optional one-liner (e.g. use remaining credits first)."
     },
     "MerchantReview": {
       "signature": "MerchantReview(title?: string)",
@@ -640,7 +640,7 @@
           "items"
         ],
         "additionalProperties": false,
-        "description": "Step-by-step cancellation checklist for subscriptions the user chose to cancel. items: Cancel(name, steps, sourceUrl?, runId?, tip?) per service. Monthly price and next charge date come from the user's data (don't write them). With Monid AVAILABLE, find steps with a web search monid_run per service and pass its runId and sourceUrl; otherwise give general steps without a source."
+        "description": "Step-by-step cancellation checklist for subscriptions the user chose to cancel, with the price each service lists today and a cheaper plan to downgrade to instead. items: Cancel(...) per service. What the user pays and the next charge date come from the user's data (don't write them). With Monid AVAILABLE, find steps and plan prices with a web search monid_run per service and pass its runId, sourceUrl and the prices; otherwise give general steps without a source or prices."
       },
       "Cancel": {
         "type": "object",
@@ -660,6 +660,15 @@
           "runId": {
             "type": "string"
           },
+          "listedPrice": {
+            "type": "number"
+          },
+          "cheaperPlan": {
+            "type": "string"
+          },
+          "cheaperPrice": {
+            "type": "number"
+          },
           "tip": {
             "type": "string"
           }
@@ -669,7 +678,7 @@
           "steps"
         ],
         "additionalProperties": false,
-        "description": "How to cancel one subscription, inside CancelPlan. name must match a subscription name from the data. steps: 2–5 short imperative steps taken from the monid_run search results. sourceUrl: the page the steps came from, copied exactly from the run output. runId: the monid_run that found it. tip: optional one-liner (e.g. use remaining credits first)."
+        "description": "How to cancel one subscription, inside CancelPlan. name must match a subscription name from the data. steps: 2–5 short imperative steps taken from the monid_run search results. sourceUrl: the page the steps came from, copied exactly from the run output. runId: the monid_run that found it. listedPrice: the monthly price the service lists today for the user's plan, a number copied from the run output (omit if not in it). cheaperPlan / cheaperPrice: a cheaper plan of the same service and its monthly price from the run output, if one exists. tip: optional one-liner (e.g. use remaining credits first)."
       },
       "MerchantReview": {
         "type": "object",
@@ -739,7 +748,7 @@
       "For BudgetPlanner, base each Envelope on the last full month's actual spending, trimming categories that ran high, and always include a \"Savings\" envelope so the plan adds up to the income.",
       "End the screen with NextSteps: 2–3 follow-ups the user would plausibly tap next.",
       "Live prices (only when the Monid note says AVAILABLE): for 'can I afford / should I buy' a specific product, first monid_discover a product price or shopping search tool, monid_inspect it, then monid_run it once. Then show PriceCompare(item, offers, runId) with Offer values copied exactly from the run output, followed by AffordabilityCheck using the lowest price. If no suitable tool is found or the run fails, skip PriceCompare and use the user's price.",
-      "'Walk me through cancelling X, Y' or 'help me cancel' → CancelPlan with one Cancel per service. When the Monid note says AVAILABLE, monid_discover a web search tool once, then monid_run it once per service (e.g. query 'how to cancel Hulu subscription') within the run limit, and copy steps and sourceUrl from the results with that runId. Prefer the service's official help page. Without Monid, give general steps and no sourceUrl.",
+      "'Walk me through cancelling X, Y' or 'help me cancel' → CancelPlan with one Cancel per service. When the Monid note says AVAILABLE, monid_discover a web search tool once, then monid_run it once per service (e.g. query 'how to cancel Hulu subscription and current plan prices') within the run limit. From the results copy steps, sourceUrl, listedPrice (today's price of the plan the user pays for) and a cheaperPlan with its cheaperPrice when one exists, with that runId. Never estimate prices: leave them out if the results don't state them. Prefer the service's official help page. Without Monid, give general steps and no sourceUrl.",
       "Whenever you called monid_run, add ToolReceipt() just before NextSteps. Never call Monid tools for questions the user's own data answers (spending, subscriptions, budgets, bills).",
       "Months are written \"YYYY-MM\". Category names must match the data exactly."
     ],

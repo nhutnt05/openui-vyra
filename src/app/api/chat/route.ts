@@ -202,6 +202,7 @@ async function runToolLoop(
   const tools = monidOn ? [...TOOLS, ...MONID_TOOLS] : TOOLS;
   const state: MonidState = { known: new Map(), spent: 0, runs: 0, walletBefore: undefined };
   const frame = (f: Frame) => write(encodeFrame(f));
+  const t0 = Date.now();
   try {
     await loop();
   } finally {
@@ -252,6 +253,7 @@ async function runToolLoop(
       let out: unknown;
       try {
         const args = JSON.parse(c.args || "{}");
+        frame({ ...describeStep(c.name, args, state), at: Date.now() - t0 });
         if (c.name === "search_transactions") out = searchTransactions(ds, args);
         else if (monidOn && c.name.startsWith("monid_")) out = await runMonidTool(c.name, args, state, frame, signal);
         else out = { error: `Unknown tool ${c.name}` };
@@ -271,6 +273,24 @@ type MonidState = {
   runs: number;
   walletBefore: { value: number; currency: string } | null | undefined;
 };
+
+/** A plain-language line for the live step list. */
+function describeStep(
+  name: string,
+  a: { text?: string; category?: string; month?: string; query?: string; provider?: string; endpoint?: string },
+  state: MonidState,
+): { type: "step"; kind: "data" | "monid"; label: string; detail?: string } {
+  if (name === "search_transactions") {
+    const detail = [a.text && `“${a.text}”`, a.category, a.month].filter(Boolean).join(", ");
+    return { type: "step", kind: "data", label: "Searching your transactions", detail: detail || undefined };
+  }
+  if (name === "monid_discover") return { type: "step", kind: "monid", label: "Finding a tool on Monid", detail: a.query ? `“${a.query}”` : undefined };
+  const tool = state.known.get(toolKey(a.provider, a.endpoint));
+  const who = tool?.providerName ?? String(a.provider ?? "tool");
+  if (name === "monid_inspect") return { type: "step", kind: "monid", label: `Checking ${who}`, detail: "price and inputs" };
+  if (name === "monid_run") return { type: "step", kind: "monid", label: `Running ${who}`, detail: priceLabel(tool?.price) };
+  return { type: "step", kind: "data", label: name };
+}
 
 const toolKey = (provider: unknown, endpoint: unknown) => `${String(provider).toLowerCase()} ${String(endpoint)}`;
 

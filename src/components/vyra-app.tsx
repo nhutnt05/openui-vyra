@@ -7,7 +7,7 @@ import type { Dataset } from "@/lib/finance/types";
 import { library } from "@/lib/vi-library";
 import { FinanceContext, ScreenContext, type FinanceCtx, type ScreenCtx } from "@/lib/vi-library/context";
 import { MonidReceipt } from "@/lib/vi-library/components";
-import { splitFrames, type Frame, type MonidBlockedFrame, type MonidRunFrame, type MonidWalletFrame } from "@/lib/monid-frames";
+import { splitFrames, type Frame, type MonidBlockedFrame, type MonidRunFrame, type MonidWalletFrame, type StepFrame } from "@/lib/monid-frames";
 import { Renderer } from "@openuidev/react-lang";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -19,6 +19,9 @@ type ScreenEntry = {
   /** Monid tool runs and wallet info streamed alongside the program. */
   frames?: Frame[];
   streaming: boolean;
+  /** When the question was sent, and how long the answer took (ms). */
+  started?: number;
+  ms?: number;
   error?: string;
 };
 
@@ -174,7 +177,8 @@ export default function VyraApp() {
       const text = question.trim();
       if (!text || busy) return;
       const id = `s${Date.now()}`;
-      const entry: ScreenEntry = { id, question: text, image: img ?? undefined, program: "", streaming: true };
+      const started = Date.now();
+      const entry: ScreenEntry = { id, question: text, image: img ?? undefined, program: "", streaming: true, started };
       const history = screens
         .filter((s) => s.program && !s.error)
         .slice(-5)
@@ -229,7 +233,7 @@ export default function VyraApp() {
             update(splitFrames(acc));
           }
         }
-        update({ ...splitFrames(acc), streaming: false });
+        update({ ...splitFrames(acc), streaming: false, ms: Date.now() - started });
       } catch (e) {
         if ((e as Error).name === "AbortError") update({ streaming: false });
         else update({ streaming: false, error: (e as Error).message });
@@ -362,11 +366,11 @@ next = NextSteps([Step("Where did my money go?", "Where did my money go last mon
           <nav className="vy-history">
             <small>Screens</small>
             <button type="button" className={current === "home" ? "is-on" : ""} onClick={() => { setCurrent("home"); setRailOpen(false); }}>
-              <span>🏠</span> Home
+              <span /> Home
             </button>
             {[...screens].reverse().map((s) => (
               <button key={s.id} type="button" className={current === s.id ? "is-on" : ""} onClick={() => { setCurrent(s.id); setRailOpen(false); }}>
-                <span>{s.streaming ? <i className="vy-spin" /> : s.error ? "⚠️" : "▸"}</span>
+                <span>{s.streaming ? <i className="vy-spin" /> : s.error ? "!" : null}</span>
                 {titleOf(s)}
               </button>
             ))}
@@ -431,7 +435,7 @@ next = NextSteps([Step("Where did my money go?", "Where did my money go last mon
                 <button type="button" onClick={() => void send(active.question, active.image)}>Try again</button>
               </div>
             )}
-            {active && !active.program && active.streaming && <Skeleton />}
+            {active && <AgentSteps entry={active} />}
             <ScreenFrame key={current} frames={active?.frames}>
               <div className="vy-screen-wrap">
                 <Renderer
@@ -475,17 +479,69 @@ function titleOf(s: ScreenEntry) {
   return m ? m[1] : s.question.length > 38 ? `${s.question.slice(0, 36)}…` : s.question;
 }
 
-function Skeleton() {
+type StepRow = { label: string; detail?: string; kind: "data" | "monid" | "draw"; state: "done" | "running" | "pending" | "failed" };
+
+/**
+ * What the agent is doing, as a checklist instead of a spinner: one line per tool call
+ * ("Running Mock Shopping, $0.003/call"), then "Drawing your screen". When the answer is
+ * done it folds into one line that can be opened again.
+ */
+function AgentSteps({ entry }: { entry: ScreenEntry }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!entry.streaming) return;
+    const t = window.setInterval(() => setNow(Date.now()), 100);
+    return () => window.clearInterval(t);
+  }, [entry.streaming]);
+
+  const frames = entry.frames ?? [];
+  const steps = frames.filter((f): f is StepFrame => f.type === "step");
+  const blocked = frames.filter((f): f is MonidBlockedFrame => f.type === "monid_blocked");
+  const paid = frames.filter((f) => f.type === "monid_run").length;
+  const drawing = /root\s*=/.test(entry.program);
+  // Demo replays and finished answers with no tool calls need no checklist.
+  if (!entry.streaming && !steps.length && !blocked.length) return null;
+
+  const rows: StepRow[] = [
+    { label: "Reading your question and account", kind: "data", state: steps.length || drawing || !entry.streaming ? "done" : "running" },
+    ...steps.map((s, i): StepRow => ({
+      label: s.label,
+      detail: s.detail,
+      kind: s.kind,
+      state: i < steps.length - 1 || drawing || !entry.streaming ? "done" : "running",
+    })),
+    ...blocked.map((b): StepRow => ({ label: `Skipped ${b.provider}`, detail: b.reason, kind: "monid", state: "failed" })),
+    { label: "Drawing your screen", kind: "draw", state: !entry.streaming ? "done" : drawing ? "running" : "pending" },
+  ];
+  const secs = (((entry.streaming ? now : (entry.started ?? now) + (entry.ms ?? 0)) - (entry.started ?? now)) / 1000).toFixed(1);
+  const list = (
+    <ol className="vy-steps">
+      {rows.map((r, i) => (
+        <li key={i} className={`is-${r.state} k-${r.kind}`}>
+          <span className="vy-step-mark" aria-hidden>{r.state === "done" ? "✓" : r.state === "failed" ? "!" : r.state === "running" ? <i className="vy-spin" /> : null}</span>
+          <span className="vy-step-label">{r.label}</span>
+          {r.detail && <span className="vy-step-detail">{r.detail}</span>}
+          {r.kind === "monid" && <span className="vy-step-tag">Monid</span>}
+        </li>
+      ))}
+    </ol>
+  );
+  if (entry.streaming) {
+    return (
+      <section className="vy-agent" aria-live="polite" aria-label="What Vyra is doing">
+        <div className="vy-agent-head">Working on it <span>{secs}s</span></div>
+        {list}
+      </section>
+    );
+  }
+  const n = steps.length;
   return (
-    <div className="vy-skeleton" aria-label="Building your screen">
-      <div className="sk sk-title" />
-      <div className="sk-row">
-        <div className="sk" />
-        <div className="sk" />
-        <div className="sk" />
-      </div>
-      <div className="sk sk-big" />
-      <small>Building your screen…</small>
-    </div>
+    <details className="vy-agent done">
+      <summary>
+        Answered in {secs}s with {n} tool call{n === 1 ? "" : "s"}
+        {paid ? `, ${paid} paid through Monid` : ""}
+      </summary>
+      {list}
+    </details>
   );
 }

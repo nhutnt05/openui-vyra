@@ -8,11 +8,9 @@ type Demo = { match: RegExp; program: string };
 export const DEMOS: Demo[] = [
   {
     match: /walk me through cancel|help me cancel/i,
-    program: `root = Screen("Cancel 3 subscriptions", [kpis, peloton, hulu, audible, next], "About 5 minutes for $431 a year back")
+    program: `root = Screen("Cancel 3 subscriptions", [kpis, plan, next], "About 5 minutes for $431 a year back")
 kpis = Kpis([Kpi("Monthly savings", "$35.93", "from next billing date", "good"), Kpi("Per year", "$431", null, "good")])
-peloton = Insight("Peloton App — $12.99/mo", "Billed by Apple or Peloton: Settings → your name → Subscriptions → Peloton → Cancel. On the web: onepeloton.com → Profile → Subscriptions. Next charge Dec 16, so cancel before then.", "info")
-hulu = Insight("Hulu — $7.99/mo", "hulu.com → Account → Cancel Your Subscription. Keep Netflix, which you use for the same thing. Next charge Dec 19.", "info")
-audible = Insight("Audible — $14.95/mo", "audible.com → Account Details → Cancel membership. Use or keep your remaining credits first: they expire when you cancel. Next charge Dec 26.", "warn")
+plan = CancelPlan([Cancel("Peloton App", ["If billed by Apple: Settings → your name → Subscriptions → Peloton → Cancel", "Otherwise: onepeloton.com → Profile → Subscriptions → Cancel"], null, null, null, null, null, "You keep Planet Fitness for workouts"), Cancel("Hulu", ["Sign in at hulu.com and open Account", "Select Cancel Your Subscription and confirm"], null, null, null, null, null, "Netflix covers the same shows for you"), Cancel("Audible", ["Sign in at audible.com on a computer", "Open Account Details → Cancel membership"], null, null, null, null, null, "Use your remaining credits first: they expire when you cancel")])
 next = NextSteps([Step("Budget the savings", "Plan a January budget that moves subscription savings into Savings"), Step("Check again next month", "Show my Subscriptions transactions")])`,
   },
   {

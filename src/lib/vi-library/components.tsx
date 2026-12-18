@@ -1208,7 +1208,13 @@ export function MonidReceipt({ note, streaming = false }: { note?: string; strea
   }
   const worst = runs.reduce((a, r) => a + (r.cost ?? 0), 0);
   const actual = wallet && wallet.before !== null && wallet.after !== null ? wallet.before - wallet.after : null;
-  const usd = (n: number) => `$${n < 0.01 ? n.toFixed(4) : n.toFixed(3)}`;
+  // Tool prices go down to fractions of a cent ($0.00015): keep 3 significant digits, at least 2 decimals.
+  const usd = (n: number) => {
+    if (!n) return "$0.00";
+    const s = String(+n.toPrecision(3));
+    const dec = s.split(".")[1]?.length ?? 0;
+    return `$${dec < 2 ? n.toFixed(2) : s}`;
+  };
   return (
     <section className="vi-receipt" aria-label="Receipt for the paid tools used on this screen">
       <div className="vi-receipt-head">

@@ -258,6 +258,7 @@ export default function VyraApp() {
   const sortWithMonid = async () => {
     if (sorting || !unknown.length) return;
     setSorting(true);
+    const started = Date.now();
     try {
       const res = await fetch("/api/categorize", {
         method: "POST",
@@ -274,7 +275,9 @@ export default function VyraApp() {
       const next = {
         ...ds,
         txns: ds.txns.map((t) => {
-          const r = t.category === "Other" && t.amount < 0 ? found.get(normalizeMerchant(t.merchant)) : undefined;
+          // A merchant the lookup couldn't place stays unmarked, so the next tap tries it again.
+          const hit = t.category === "Other" && t.amount < 0 ? found.get(normalizeMerchant(t.merchant)) : undefined;
+          const r = hit && hit.category !== "Other" ? hit : undefined;
           return r ? { ...t, category: r.category, catSource: "monid" as const, catNote: r.evidence || undefined, catUrl: r.sourceUrl ?? undefined } : t;
         }),
       };
@@ -287,7 +290,16 @@ kpis = Kpis([Kpi("Sorted", ${q(String(sorted.length))}, ${q(`of ${Math.min(unkno
 review = MerchantReview()
 receipt = ToolReceipt()
 next = NextSteps([Step("Where did my money go?", "Where did my money go last month?"), Step("Audit subscriptions", "Which subscriptions should I cancel?")])`;
-      setScreens((list) => [...list, { id, question: `Sort ${Math.min(unknown.length, 12)} unknown merchants with Monid`, program, frames: j.frames ?? [], streaming: false }]);
+      // The lookup isn't streamed, so its steps are rebuilt from the run frames for the "Answered in…" checklist.
+      const ms = Date.now() - started;
+      const frames = j.frames ?? [];
+      const steps: StepFrame[] = frames
+        .filter((f): f is MonidRunFrame => f.type === "monid_run")
+        .map((r) => ({ type: "step", kind: "monid", label: `Running ${r.providerName ?? r.provider}`, detail: r.priceLabel, at: r.ms }));
+      setScreens((list) => [
+        ...list,
+        { id, question: `Sort ${Math.min(unknown.length, 12)} unknown merchants with Monid`, program, frames: [...steps, ...frames], streaming: false, started, ms },
+      ]);
       setCurrent(id);
       setRailOpen(false);
     } catch (e) {

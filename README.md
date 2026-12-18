@@ -60,7 +60,7 @@ Your bank statement can't tell Vyra what a phone costs today or where a cancel b
 | Guard | Default | Set with |
 | --- | --- | --- |
 | Only tools that `monid_discover` returned in the same question can be run | always on | n/a |
-| Tools with no listed price are refused, because their worst-case cost can't be checked | always on | n/a |
+| Tools whose worst-case cost can't be bounded are refused: no listed price, or billed per credit | always on | n/a |
 | Budget per question, checked against each tool's worst-case price | $0.05 | `MONID_MAX_USD_PER_QUESTION` |
 | Paid runs per question | 3 | `MONID_MAX_RUNS_PER_QUESTION` |
 | Only these providers may be run | any | `MONID_ALLOWED_PROVIDERS` (comma list) |

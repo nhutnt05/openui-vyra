@@ -10,7 +10,7 @@ import OpenAI from "openai";
  */
 
 export const runtime = "nodejs";
-export const maxDuration = 90;
+export const maxDuration = 180;
 
 const MODEL = process.env.VYRA_MODEL || "google/gemini-4-hydrogen-free";
 const num = (v: string | undefined, d: number) => (v && Number.isFinite(Number(v)) ? Number(v) : d);
@@ -60,7 +60,9 @@ export async function POST(req: Request) {
         spent += cost;
         const t0 = Date.now();
         try {
-          const r = await monid.run(tool.provider, tool.endpoint, { [field]: `"${cleanForSearch(m.sample)}" merchant on bank statement — what kind of business is it?` }, signal);
+          // Short queries: search engines return nothing for long quoted questions.
+          const q = `${cleanForSearch(m.sample)} company`;
+          const r = await monid.run(tool.provider, tool.endpoint, field.part ? { [field.part]: { [field.key]: q } } : { [field.key]: q }, signal);
           const output = typeof r.output === "string" ? r.output : JSON.stringify(r.output ?? null);
           outputs.set(m.name, { runId: r.runId, output });
           runs.push({
@@ -70,7 +72,7 @@ export async function POST(req: Request) {
             providerName: tool.providerName,
             endpoint: tool.endpoint,
             cost,
-            priceLabel: `${m.name} · $${tool.price?.amount}${tool.price?.type === "PER_RESULT" ? "/result" : "/call"}`,
+            priceLabel: `${m.name} · ${monid.priceLabel(tool.price)}`,
             status: r.status,
             output: output.slice(0, 20000),
             ms: Date.now() - t0,
@@ -107,16 +109,63 @@ async function pickSearchTool(signal: AbortSignal): Promise<monid.MonidTool | nu
   return (searchy.length ? searchy : priced).sort((a, b) => monid.worstCaseCost(a.price, 10)! - monid.worstCaseCost(b.price, 10)!)[0] ?? null;
 }
 
-/** The name of the tool's text-query input, read from its schema. */
-async function queryField(tool: monid.MonidTool, signal: AbortSignal): Promise<string> {
+type Schema = { properties?: Record<string, unknown>; required?: string[]; anyOf?: { required?: string[] }[] };
+const QUERY_KEYS = ["query", "q", "search", "keyword", "keywords", "text"];
+
+/**
+ * Where the tool takes its text query. Monid input schemas are split by part,
+ * e.g. `{ queryParams: { properties: { q } } }` or `{ body: { properties: { query } } }`;
+ * a flat schema (no parts) is passed through as is.
+ */
+async function queryField(tool: monid.MonidTool, signal: AbortSignal): Promise<{ part: string | null; key: string }> {
   try {
-    const d = (await monid.inspect(tool.provider, tool.endpoint, signal)) as Record<string, unknown>;
-    const schema = (d.inputSchema ?? d.input_schema ?? d.schema ?? {}) as { properties?: Record<string, unknown>; required?: string[] };
-    const keys = Object.keys(schema.properties ?? {});
-    return ["query", "q", "search", "keyword", "keywords", "text"].find((k) => keys.includes(k)) ?? schema.required?.[0] ?? keys[0] ?? "query";
+    const input = ((await monid.inspect(tool.provider, tool.endpoint, signal)).input ?? {}) as Record<string, Schema>;
+    const pickKey = (s: Schema) => {
+      const keys = Object.keys(s.properties ?? {});
+      return QUERY_KEYS.find((k) => keys.includes(k)) ?? s.required?.[0] ?? s.anyOf?.[0]?.required?.[0] ?? keys[0];
+    };
+    for (const part of ["queryParams", "body"]) {
+      const s = input[part];
+      const key = s && pickKey(s);
+      if (key) return { part, key };
+    }
+    const flat = pickKey(input as Schema);
+    return { part: null, key: flat ?? "query" };
   } catch {
-    return "query";
+    return { part: null, key: "query" };
   }
+}
+
+/**
+ * The result list out of a search tool's output: title, url and snippet of each hit.
+ * Search APIs pad their output with navigation links and metadata that would push
+ * the results out of the model's context; raw text is the fallback.
+ */
+function searchSnippets(output: string, max = 6): string {
+  let data: unknown;
+  try {
+    data = JSON.parse(output);
+  } catch {
+    return output.slice(0, 2500);
+  }
+  const hits: { title: string; url?: string; snippet?: string }[] = [];
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+  const walk = (v: unknown, key: string, depth: number) => {
+    if (hits.length >= max || depth > 6 || !v || typeof v !== "object") return;
+    if (/^(navigation|pagination|filters?|input|general|search_metadata|search_parameters|related_searches)$/i.test(key)) return;
+    if (Array.isArray(v)) return v.forEach((x) => walk(x, key, depth + 1));
+    const o = v as Record<string, unknown>;
+    const title = str(o.title) ?? str(o.name);
+    const url = str(o.url) ?? str(o.link);
+    const snippet = str(o.snippet) ?? str(o.description) ?? str(o.content) ?? str(o.text);
+    if (title && (url || snippet)) {
+      hits.push({ title: title.slice(0, 140), url, snippet: snippet?.slice(0, 300) });
+      return;
+    }
+    for (const [k, x] of Object.entries(o)) walk(x, k, depth + 1);
+  };
+  walk(data, "", 0);
+  return hits.length ? JSON.stringify(hits) : output.slice(0, 2500);
 }
 
 async function classify(
@@ -128,7 +177,7 @@ async function classify(
   const client = new OpenAI({ baseURL: "https://api.thesys.dev/v1", apiKey });
   const items = merchants
     .filter((m) => outputs.has(m.name))
-    .map((m) => ({ merchant: m.name, statementText: m.sample, searchResults: outputs.get(m.name)!.output.slice(0, 2500) }));
+    .map((m) => ({ merchant: m.name, statementText: m.sample, searchResults: searchSnippets(outputs.get(m.name)!.output) }));
   const res = await client.chat.completions.create(
     {
       model: MODEL,

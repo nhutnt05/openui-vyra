@@ -13,7 +13,7 @@ import type {
 } from "openai/resources/chat/completions";
 
 export const runtime = "nodejs";
-export const maxDuration = 90;
+export const maxDuration = 180;
 
 const { promptOptions, ...library } = librarySpec as unknown as LibrarySpec & { promptOptions?: PromptOptions };
 const SYSTEM_PROMPT = generateSystemPrompt({
@@ -92,7 +92,11 @@ const MONID_TOOLS: ChatCompletionTool[] = [
         properties: {
           provider: { type: "string" },
           endpoint: { type: "string" },
-          input: { type: "object", description: "Input matching the tool's schema from monid_inspect" },
+          input: {
+            type: "object",
+            description:
+              'Input shaped like the `input` schema from monid_inspect, each part under its key, e.g. {"queryParams":{"q":"iPhone 18 Pro"}} or {"body":{"query":"…"}}',
+          },
         },
         required: ["provider", "endpoint", "input"],
       },
@@ -253,9 +257,11 @@ async function runToolLoop(
       let out: unknown;
       try {
         const args = JSON.parse(c.args || "{}");
-        frame({ ...describeStep(c.name, args, state), at: Date.now() - t0 });
+        const step = () => frame({ ...describeStep(c.name, args, state), at: Date.now() - t0 });
+        // A paid run only becomes a step once it has passed the spending guards (runMonidTool calls step).
+        if (c.name !== "monid_run") step();
         if (c.name === "search_transactions") out = searchTransactions(ds, args);
-        else if (monidOn && c.name.startsWith("monid_")) out = await runMonidTool(c.name, args, state, frame, signal);
+        else if (monidOn && c.name.startsWith("monid_")) out = await runMonidTool(c.name, args, state, frame, signal, step);
         else out = { error: `Unknown tool ${c.name}` };
       } catch (e) {
         out = { error: e instanceof Error ? e.message : String(e) };
@@ -294,11 +300,7 @@ function describeStep(
 
 const toolKey = (provider: unknown, endpoint: unknown) => `${String(provider).toLowerCase()} ${String(endpoint)}`;
 
-function priceLabel(p: monid.MonidPrice | undefined) {
-  if (!p || typeof p.amount !== "number") return "price not listed";
-  const base = `$${p.amount}${p.type === "PER_RESULT" ? "/result" : "/call"}`;
-  return p.flatFee ? `${base} + $${p.flatFee}` : base;
-}
+const priceLabel = monid.priceLabel;
 
 /** Executes a monid_* tool call. Runs are refused unless the tool was discovered this turn and fits the budget. */
 async function runMonidTool(
@@ -307,6 +309,7 @@ async function runMonidTool(
   state: MonidState,
   frame: (f: Frame) => void,
   signal: AbortSignal,
+  step: () => void = () => {},
 ): Promise<unknown> {
   if (name === "monid_discover") {
     const results = await monid.discover(String(args.query ?? ""), args.limit ?? 8, signal);
@@ -321,11 +324,19 @@ async function runMonidTool(
     };
   }
   if (name === "monid_inspect") {
-    const detail = (await monid.inspect(String(args.provider), String(args.endpoint), signal)) as { price?: monid.MonidPrice };
+    const detail = await monid.inspect(String(args.provider), String(args.endpoint), signal);
     const k = toolKey(args.provider, args.endpoint);
     const prev = state.known.get(k);
-    if (detail?.price) state.known.set(k, { ...(prev ?? { provider: String(args.provider), endpoint: String(args.endpoint) }), price: detail.price });
-    return detail;
+    if (prev && detail.price) state.known.set(k, { ...prev, price: detail.price });
+    return {
+      provider: detail.provider,
+      endpoint: detail.endpoint,
+      description: detail.description,
+      summary: detail.summary,
+      price: priceLabel(detail.price ?? prev?.price),
+      priceNotes: detail.priceNotes,
+      input: detail.input,
+    };
   }
   if (name === "monid_run") {
     const provider = String(args.provider ?? "");
@@ -339,14 +350,24 @@ async function runMonidTool(
     };
     if (!tool) return refuse("call monid_discover first and pick a tool from its results");
     if (allowed.length && !allowed.includes(provider.toLowerCase())) return refuse(`provider ${provider} is not on this app's allowlist`);
-    if (cost === null) return refuse("the tool has no listed price, so the spending cap can't be checked");
+    if (cost === null) return refuse("its price has no upper bound Vyra can check (not listed, or billed per unit), so the spending cap can't be enforced");
     if (state.runs >= MONID_MAX_RUNS()) return refuse(`run limit of ${MONID_MAX_RUNS()} per question reached`);
     if (state.spent + cost > MONID_BUDGET() + 1e-9) return refuse(`would cost up to $${cost.toFixed(4)}, over the $${MONID_BUDGET()} budget for this question`);
     if (state.walletBefore === undefined) state.walletBefore = await monid.walletBalance(signal);
+    step();
     const t0 = Date.now();
     state.runs += 1;
     state.spent += cost;
-    const r = await monid.run(provider, endpoint, args.input ?? {}, signal);
+    let r: monid.MonidRunResult;
+    try {
+      r = await monid.run(provider, endpoint, args.input ?? {}, signal);
+    } catch (e) {
+      // Monid doesn't bill failed runs, so give the budget back; the attempt still counts toward the run limit.
+      state.spent -= cost;
+      const reason = `run failed: ${(e as Error).message}`.slice(0, 240);
+      frame({ type: "monid_blocked", provider, endpoint, reason });
+      return { error: `${reason}. Check the input against monid_inspect, or try another tool.` };
+    }
     const output = typeof r.output === "string" ? r.output : JSON.stringify(r.output ?? null);
     frame({
       type: "monid_run",

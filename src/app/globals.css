@@ -526,3 +526,41 @@ input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px 
 .vi-txn-ico { width: 10px; height: 10px; }
 .vi-env-name em { width: 10px; height: 10px; }
 .vi-rolled { font-variant-numeric: tabular-nums lining-nums; }
+
+/* ---------- Connect an AI ---------- */
+.vy-connect {
+  width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0;
+  border: 1px solid var(--rule-strong); border-top: 3px solid var(--ink); border-radius: var(--r);
+  background: var(--sheet); color: var(--ink); box-shadow: 0 24px 60px rgba(20, 51, 45, 0.22);
+}
+.vy-connect::backdrop { background: rgba(20, 51, 45, 0.45); }
+.vy-connect-body { padding: 22px 26px 26px; display: flex; flex-direction: column; gap: 18px; }
+.vy-connect header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.vy-connect h2 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
+.vy-connect h3 { margin: 0 0 8px; font-size: 14px; font-weight: 650; }
+.vy-connect p { margin: 0; line-height: 1.55; color: var(--ink-2); max-width: 62ch; }
+.vy-connect section { border-top: 1px solid var(--rule); padding-top: 14px; }
+.vy-connect-x { background: none; border: 0; font-size: 26px; line-height: 1; color: var(--ink-2); padding: 0 4px; }
+.vy-connect-x:hover { color: var(--ink); }
+.vy-connect code, .vy-connect pre { font-family: var(--mono); font-size: 13px; }
+.vy-connect-url, .vy-connect-code {
+  display: flex; align-items: flex-start; gap: 10px; background: var(--paper); border: 1px solid var(--rule);
+  border-radius: var(--r); padding: 10px 12px;
+}
+.vy-connect-url code { flex: 1; overflow-wrap: anywhere; font-weight: 600; }
+.vy-connect-code pre { flex: 1; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.vy-connect-url button, .vy-connect-code button {
+  flex: none; background: var(--blue); color: var(--on-blue); border: 0; border-radius: 4px;
+  padding: 5px 12px; font-size: 13px; font-weight: 600; min-width: 68px;
+}
+.vy-connect-clients { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.vy-connect-clients li { display: flex; flex-direction: column; gap: 4px; }
+.vy-connect-clients b { font-size: 14px; }
+.vy-connect-clients span { font-size: 14px; color: var(--ink-2); }
+.vy-connect blockquote { margin: 0 0 8px; padding: 8px 14px; border-left: 3px solid var(--blue); background: var(--blue-soft); font-size: 15px; }
+.vy-connect-small { font-size: 14px; }
+.vy-connect-on { color: var(--gain); font-weight: 650; }
+@media (max-width: 600px) {
+  .vy-connect-body { padding: 18px 16px 20px; }
+  .vy-connect h2 { font-size: 19px; }
+}

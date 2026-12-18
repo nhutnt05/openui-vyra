@@ -72,6 +72,38 @@ If `MONID_API_KEY` isn't set, these features step aside:
 - The sort button is hidden.
 - Cancellation help shows general steps without prices or links.
 
+## Use Vyra from your AI assistant
+
+You don't need a CSV. An assistant such as Claude, ChatGPT or Cursor can read a statement for you, whether it's a PDF, pasted rows, receipts or emails. It hands the transactions to Vyra, and Vyra opens the screen you asked for. Click **Connect an AI** in the sidebar for the URL and setup steps.
+
+**MCP server.** Vyra's MCP server is at `https://<your-host>/api/mcp`. It speaks Streamable HTTP, is stateless and needs no key.
+
+| Tool | What it does |
+| --- | --- |
+| `analyze_finances` | Returns balance, monthly income and spending, spending by category, top merchants and subscriptions, and can search transactions. With no data it uses the sample account, clearly marked. |
+| `open_in_vyra` | Returns a link that opens Vyra with the transactions loaded. If you give it a question, such as *Where did my money go last month?*, Vyra draws that screen when the link opens. |
+
+```bash
+claude mcp add --transport http vyra https://<your-host>/api/mcp     # Claude Code
+```
+
+In Claude (web or desktop), go to Settings → Connectors → Add custom connector and paste the URL. Cursor, VS Code and other clients use `{"mcpServers":{"vyra":{"url":"https://<your-host>/api/mcp"}}}`.
+
+**Your data stays with you.**
+
+- The tools only compute on what the assistant sends in that call. They store nothing and call no paid service, so the endpoint can be public.
+- The link carries the data in its `#fragment`, deflate-compressed. Browsers never send the fragment to a server.
+- When the link opens, Vyra checks the data again, asks before it replaces a statement already saved in the browser, and removes the fragment from the address bar.
+
+**Agents inside the browser (WebMCP).** Some agents run inside the browser, using WebMCP through Chrome's early preview or the MCP-B extension. Vyra registers these tools on the page:
+
+- `get_finance_summary` and `search_transactions` read the open account.
+- `add_transactions` adds transactions and skips exact duplicates.
+- `ask_vyra` draws a screen and returns its text.
+- `list_screens` and `open_screen` move between screens.
+
+The code is in `src/app/api/mcp/route.ts`, `src/lib/agent-bridge.ts` and `src/lib/webmcp.ts`.
+
 ## Run it
 
 ```bash
@@ -94,6 +126,9 @@ src/lib/prompt-options.ts   preamble, rules and examples sent through Gateway
 src/lib/demo-responses.ts   recorded screens for demo mode
 src/app/api/chat/route.ts   Gateway streaming + tool loop (transaction search, Monid tools, spending guards)
 src/app/api/categorize/route.ts   unknown-merchant lookup through Monid
+src/app/api/mcp/route.ts    MCP server for AI assistants (analyze_finances, open_in_vyra)
+src/lib/agent-bridge.ts     validates agent-sent transactions; packs "Open in Vyra" links
+src/lib/webmcp.ts           registers page tools for in-browser agents
 src/lib/monid.ts            server-only Monid client
 src/lib/monid-frames.ts     side-channel frames (tool runs, steps, wallet) next to the OpenUI Lang stream
 src/components/vyra-app.tsx app shell: ask bar, receipt photo, screen history

@@ -19,7 +19,8 @@ export type Dataset = {
   /** Balance after the last transaction. */
   balance: number;
   txns: Txn[];
-  source: "sample" | "upload";
+  /** "agent": sent by an AI assistant through MCP, a Vyra link or WebMCP. */
+  source: "sample" | "upload" | "agent";
 };
 
 export type Subscription = {

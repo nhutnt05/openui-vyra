@@ -1,6 +1,9 @@
 "use client";
 
-import { buildProfile, completeMonths, months as allMonths, normalizeMerchant, parseStatementCsv, summarize, averages, monthLabel } from "@/lib/finance/analytics";
+import { AGENT_CATEGORIES, MAX_AGENT_TXNS, TXN_SCHEMA, datasetFromAgent, unpackHandoff, type AgentTxn } from "@/lib/agent-bridge";
+import { registerWebMcp, webMcpAvailable, type WebMcpTool } from "@/lib/webmcp";
+import { ConnectAI } from "@/components/connect-ai";
+import { buildProfile, completeMonths, months as allMonths, normalizeMerchant, parseStatementCsv, searchTransactions, summarize, averages, monthLabel } from "@/lib/finance/analytics";
 import { fmtMoney } from "@/lib/finance/format";
 import { buildSampleDataset } from "@/lib/finance/sample-data";
 import type { Dataset } from "@/lib/finance/types";
@@ -102,6 +105,12 @@ export default function VyraApp() {
     const up = LS.get<Dataset>("vyra:dataset");
     return up?.txns?.length ? up : buildSampleDataset();
   });
+  // The dataset as of the last change, readable before React re-renders (agents call tools back to back).
+  const dsRef = useRef(ds);
+  const commitDs = useCallback((next: Dataset) => {
+    dsRef.current = next;
+    setDs(next);
+  }, []);
   const [screens, setScreens] = useState<ScreenEntry[]>([]);
   const [current, setCurrent] = useState<string>("home");
   const [input, setInput] = useState("");
@@ -112,6 +121,10 @@ export default function VyraApp() {
   const [railOpen, setRailOpen] = useState(false);
   const [sortable, setSortable] = useState(false);
   const [sorting, setSorting] = useState(false);
+  const [connectOpen, setConnectOpen] = useState(false);
+  /** A question that arrived with an "Open in Vyra" link, asked once the data is in place. */
+  const [pendingAsk, setPendingAsk] = useState<string | null>(null);
+  const [webMcpTools, setWebMcpTools] = useState<string[] | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const csvRef = useRef<HTMLInputElement>(null);
@@ -123,9 +136,9 @@ export default function VyraApp() {
   }, []);
 
   const updateDs = useCallback((next: Dataset) => {
-    setDs(next);
-    if (next.source === "upload") LS.set("vyra:dataset", next);
-  }, []);
+    commitDs(next);
+    if (next.source !== "sample") LS.set("vyra:dataset", next);
+  }, [commitDs]);
 
   const ctx: FinanceCtx = useMemo(
     () => ({
@@ -314,7 +327,7 @@ next = NextSteps([Step("Where did my money go?", "Where did my money go last mon
       const text = await file.text();
       const cur = /₫|vnd|đ\b/i.test(text) ? "VND" : "USD";
       const next = parseStatementCsv(text, cur);
-      setDs(next);
+      commitDs(next);
       LS.set("vyra:dataset", next);
       setScreens([]);
       setCurrent("home");
@@ -326,11 +339,158 @@ next = NextSteps([Step("Where did my money go?", "Where did my money go last mon
 
   const resetSample = () => {
     LS.set("vyra:dataset", null);
-    setDs(buildSampleDataset());
+    commitDs(buildSampleDataset());
     setScreens([]);
     setCurrent("home");
     toast("Back to the sample account");
   };
+
+  /* ---------- AI assistants: "Open in Vyra" links and WebMCP ---------- */
+
+  // A link from open_in_vyra carries the data (and maybe a question) in its #fragment.
+  useEffect(() => {
+    if (!window.location.hash.includes("vyra=")) return;
+    const hash = window.location.hash;
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    unpackHandoff(hash)
+      .then((r) => {
+        if (!r) return;
+        if (r.ds) {
+          const prev = LS.get<Dataset>("vyra:dataset");
+          const replace =
+            !prev?.txns?.length || window.confirm(`Replace the statement saved in this browser with ${r.ds.txns.length} transactions from your AI assistant?`);
+          if (replace) {
+            commitDs(r.ds);
+            LS.set("vyra:dataset", r.ds);
+            setScreens([]);
+            setCurrent("home");
+            toast(`Loaded ${r.ds.txns.length} transactions from your AI assistant`);
+          }
+        }
+        if (r.question) setPendingAsk(r.question);
+      })
+      .catch((e) => toast(`This Vyra link couldn't be read: ${(e as Error).message}`));
+  }, [toast, commitDs]);
+
+  // Asked once, after the link's data has rendered (send reads the new dataset then).
+  const askedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!pendingAsk || busy || askedRef.current === pendingAsk) return;
+    askedRef.current = pendingAsk;
+    void send(pendingAsk);
+  }, [pendingAsk, busy, send]);
+
+  // WebMCP tools read the latest state through a ref, so they're registered once.
+  const live = useRef({ screens, current, busy, send, updateDs });
+  useEffect(() => {
+    live.current = { screens, current, busy, send, updateDs };
+  });
+
+  useEffect(() => {
+    if (!webMcpAvailable()) return;
+    const stageText = () => (document.querySelector(".vy-stage") as HTMLElement | null)?.innerText.slice(0, 6000) ?? "";
+    const tools: WebMcpTool[] = [
+      {
+        name: "get_finance_summary",
+        description: "Read the account open in Vyra: balance, monthly income and spending by category, top merchants, subscriptions and averages.",
+        inputSchema: { type: "object", properties: {} },
+        annotations: { readOnlyHint: true },
+        execute: async () => {
+          const d = dsRef.current;
+          return { account: d.source === "sample" ? "sample account (demo data)" : "the user's data", transactionCount: d.txns.length, profile: buildProfile(d) };
+        },
+      },
+      {
+        name: "search_transactions",
+        description: "List transactions in the open account matching a merchant name, category, month (YYYY-MM) or minimum amount.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            text: { type: "string" },
+            category: { type: "string", enum: AGENT_CATEGORIES },
+            month: { type: "string" },
+            minAmount: { type: "number" },
+            limit: { type: "number" },
+          },
+        },
+        annotations: { readOnlyHint: true },
+        execute: async (q) => searchTransactions(dsRef.current, q as Parameters<typeof searchTransactions>[1]),
+      },
+      {
+        name: "add_transactions",
+        description: `Add transactions to Vyra (kept only in this browser). They replace the sample account if it's still shown, or when replace is true; otherwise they're added to the user's data, skipping exact duplicates. Up to ${MAX_AGENT_TXNS}.`,
+        inputSchema: {
+          type: "object",
+          properties: {
+            transactions: { type: "array", items: TXN_SCHEMA, maxItems: MAX_AGENT_TXNS },
+            replace: { type: "boolean", description: "Replace the current data instead of adding to it" },
+            currency: { type: "string" },
+            balance: { type: "number", description: "Current balance, if known" },
+          },
+          required: ["transactions"],
+        },
+        execute: async (input) => {
+          const d = dsRef.current;
+          const save = live.current.updateDs;
+          const incoming = (Array.isArray(input.transactions) ? input.transactions : []) as AgentTxn[];
+          const fresh = d.source === "sample" || input.replace === true;
+          const key = (t: { date: string; description: string; amount: number | string }) => `${t.date}|${t.description.toLowerCase()}|${Number(t.amount).toFixed(2)}`;
+          const existing: AgentTxn[] = fresh ? [] : d.txns.map((t) => ({ date: t.date, description: t.merchant, amount: t.amount, category: t.category }));
+          const seen = new Set(existing.map(key));
+          const added = incoming.filter((t) => t && typeof t.description === "string" && !seen.has(key(t)));
+          const next = datasetFromAgent({
+            transactions: [...existing, ...added],
+            currency: typeof input.currency === "string" ? input.currency : fresh ? undefined : d.currency,
+            owner: fresh ? undefined : d.owner,
+            balance: typeof input.balance === "number" ? input.balance : fresh ? undefined : d.balance + added.reduce((a, t) => a + (Number(t.amount) || 0), 0),
+          });
+          save(next);
+          setScreens([]);
+          setCurrent("home");
+          return { added: added.length, skippedDuplicates: incoming.length - added.length, replaced: fresh, transactionCount: next.txns.length };
+        },
+      },
+      {
+        name: "ask_vyra",
+        description:
+          "Ask Vyra a money question about the open account. Vyra draws an interactive screen for the user (spending map, affordability check, subscription audit, bill split, budget…) and this returns the screen's text once it's done.",
+        inputSchema: { type: "object", properties: { question: { type: "string" } }, required: ["question"] },
+        execute: async (input) => {
+          const q = String(input.question ?? "").trim();
+          if (!q) throw new Error("question is empty");
+          if (live.current.busy) throw new Error("Vyra is still answering the previous question; try again in a moment.");
+          await live.current.send(q);
+          await new Promise((r) => setTimeout(r, 600));
+          return stageText();
+        },
+      },
+      {
+        name: "list_screens",
+        description: "List the screens Vyra has drawn in this session, newest first, and which one is open.",
+        inputSchema: { type: "object", properties: {} },
+        annotations: { readOnlyHint: true },
+        execute: async () => {
+          const { screens: list, current: open } = live.current;
+          return [{ id: "home", title: "Home", open: open === "home" }, ...[...list].reverse().map((s) => ({ id: s.id, title: titleOf(s), question: s.question, open: open === s.id }))];
+        },
+      },
+      {
+        name: "open_screen",
+        description: "Show one of Vyra's screens (an id from list_screens, or \"home\") and return its text.",
+        inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+        execute: async (input) => {
+          const id = String(input.id ?? "");
+          if (id !== "home" && !live.current.screens.some((s) => s.id === id)) throw new Error(`No screen with id ${id}`);
+          setCurrent(id);
+          await new Promise((r) => setTimeout(r, 400));
+          return stageText();
+        },
+      },
+    ];
+    const off = registerWebMcp(tools);
+    setWebMcpTools(tools.map((t) => t.name));
+    return off;
+  }, []);
 
   const cur = summarize(ds).at(-1);
   const spendPct = cur && cur.income ? Math.min(100, (cur.spend / cur.income) * 100) : 0;
@@ -350,7 +510,7 @@ next = NextSteps([Step("Where did my money go?", "Where did my money go last mon
           </div>
 
           <div className="vy-account">
-            <small>{ds.source === "sample" ? `Sample account · ${ds.owner}` : "Your statement"}</small>
+            <small>{ds.source === "sample" ? `Sample account · ${ds.owner}` : ds.source === "agent" ? "From your AI assistant" : "Your statement"}</small>
             <div className="vy-balance">{fmtMoney(ds.balance, ds.currency, { cents: false })}</div>
             {cur && (
               <>
@@ -363,7 +523,12 @@ next = NextSteps([Step("Where did my money go?", "Where did my money go last mon
             <small className="vy-span">{span.length ? `${monthLabel(span[0])} – ${monthLabel(span.at(-1)!)} · ${ds.txns.length} txns` : ""}</small>
             <div className="vy-account-btns">
               <button type="button" onClick={() => csvRef.current?.click()}>Upload CSV</button>
-              {ds.source === "upload" && <button type="button" onClick={resetSample}>Use sample</button>}
+              {ds.source !== "sample" && <button type="button" onClick={resetSample}>Use sample</button>}
+            </div>
+            <div className="vy-account-btns">
+              <button type="button" onClick={() => setConnectOpen(true)} title="Use Vyra from Claude, ChatGPT, Cursor or an agent in this browser">
+                Connect an AI
+              </button>
             </div>
             {sortable && unknown.length > 0 && (
               <div className="vy-account-btns">
@@ -465,6 +630,7 @@ next = NextSteps([Step("Where did my money go?", "Where did my money go last mon
           </div>
         </main>
         {toastMsg && <div className="vy-toast">{toastMsg}</div>}
+        <ConnectAI open={connectOpen} onClose={() => setConnectOpen(false)} webMcpTools={webMcpTools} />
       </div>
     </FinanceContext.Provider>
   );

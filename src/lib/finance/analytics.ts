@@ -188,7 +188,7 @@ function splitCsvLine(line: string, sep: string): string[] {
   return out.map((s) => s.trim());
 }
 
-function parseAmount(s: string | undefined): number | null {
+export function parseAmount(s: string | undefined): number | null {
   if (!s) return null;
   let v = s.replace(/[^\d,.\-()]/g, "");
   const neg = /^\(.*\)$/.test(v) || /^-/.test(v) || /-$/.test(s.trim());
@@ -202,7 +202,7 @@ function parseAmount(s: string | undefined): number | null {
   return Number.isFinite(n) ? (neg ? -n : n) : null;
 }
 
-function parseDate(s: string): string | null {
+export function parseDate(s: string): string | null {
   const t = s.trim();
   let m = t.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
   if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;

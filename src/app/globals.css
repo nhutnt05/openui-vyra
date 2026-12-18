@@ -406,3 +406,18 @@ input[type="range"]::-moz-range-thumb {
 .vi-receipt details summary { cursor: pointer; font-size: 12px; color: var(--vi-accent); }
 .vi-receipt pre { max-height: 220px; overflow: auto; font-size: 11px; background: var(--vi-surface-2); padding: 10px; border-radius: 10px; white-space: pre-wrap; word-break: break-all; }
 .vy-receipt-fallback { margin-top: 16px; }
+.vi-cancels { display: flex; flex-direction: column; gap: 12px; }
+.vi-cancel { border: 1px solid var(--vi-border); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.vi-cancel.is-done { background: var(--vi-good-soft); border-color: transparent; }
+.vi-cancel.is-done .vi-steps { opacity: 0.6; }
+.vi-cancel-top { display: flex; align-items: center; gap: 12px; }
+.vi-cancel-top .vi-sub-main { flex: 1; }
+.vi-steps { margin: 0; padding-left: 4px; list-style: none; display: flex; flex-direction: column; gap: 6px; counter-reset: step; }
+.vi-steps label { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; cursor: pointer; }
+.vi-steps input { margin-top: 3px; accent-color: var(--vi-accent); }
+.vi-steps input:checked + span { text-decoration: line-through; color: var(--vi-muted); }
+.vi-cancel-tip { font-size: 13px; background: var(--vi-warn-soft); border-radius: 10px; padding: 8px 10px; }
+.vi-cancel-src { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--vi-muted); }
+.vi-cancel-src a { color: var(--vi-accent); text-decoration: none; }
+.vi-cancel-src .ok { color: var(--vi-good); }
+.vi-cancel-src .warn { color: var(--vi-warn); }

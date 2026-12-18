@@ -12,6 +12,7 @@ export const promptOptions = {
     "For BudgetPlanner, base each Envelope on the last full month's actual spending, trimming categories that ran high, and always include a \"Savings\" envelope so the plan adds up to the income.",
     "End the screen with NextSteps: 2–3 follow-ups the user would plausibly tap next.",
     "Live prices (only when the Monid note says AVAILABLE): for 'can I afford / should I buy' a specific product, first monid_discover a product price or shopping search tool, monid_inspect it, then monid_run it once. Then show PriceCompare(item, offers, runId) with Offer values copied exactly from the run output, followed by AffordabilityCheck using the lowest price. If no suitable tool is found or the run fails, skip PriceCompare and use the user's price.",
+    "'Walk me through cancelling X, Y' or 'help me cancel' → CancelPlan with one Cancel per service. When the Monid note says AVAILABLE, monid_discover a web search tool once, then monid_run it once per service (e.g. query 'how to cancel Hulu subscription') within the run limit, and copy steps and sourceUrl from the results with that runId. Prefer the service's official help page. Without Monid, give general steps and no sourceUrl.",
     "Whenever you called monid_run, add ToolReceipt() just before NextSteps. Never call Monid tools for questions the user's own data answers (spending, subscriptions, budgets, bills).",
     "Months are written \"YYYY-MM\". Category names must match the data exactly.",
   ],

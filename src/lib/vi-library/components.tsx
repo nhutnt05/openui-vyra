@@ -892,6 +892,147 @@ export const PriceCompare = defineComponent({
   },
 });
 
+/* ---------- Cancel subscriptions, with steps found via Monid ---------- */
+
+export const Cancel = defineComponent({
+  name: "Cancel",
+  description:
+    "How to cancel one subscription, inside CancelPlan. name must match a subscription name from the data. steps: 2–5 short imperative steps taken from the monid_run search results. sourceUrl: the page the steps came from, copied exactly from the run output. runId: the monid_run that found it. tip: optional one-liner (e.g. use remaining credits first).",
+  props: z.object({
+    name: z.string(),
+    steps: z.array(z.string()),
+    sourceUrl: z.string().optional(),
+    runId: z.string().optional(),
+    tip: z.string().optional(),
+  }),
+  component: () => null,
+});
+
+const urlsIn = (raw: string) => raw.match(/https?:\/\/[^\s"'<>\\)]+/g) ?? [];
+const hostOf = (u: string) => {
+  try {
+    return new URL(u).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+};
+const nextCharge = (last: string) => {
+  const [y, m, d] = last.split("-").map(Number);
+  const dt = new Date(y, m, Math.min(d, new Date(y, m + 1, 0).getDate()));
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+};
+
+export const CancelPlan = defineComponent({
+  name: "CancelPlan",
+  description:
+    "Step-by-step cancellation checklist for subscriptions the user chose to cancel. items: Cancel(name, steps, sourceUrl?, runId?, tip?) per service. Monthly price and next charge date come from the user's data (don't write them). With Monid AVAILABLE, find steps with a web search monid_run per service and pass its runId and sourceUrl; otherwise give general steps without a source.",
+  props: z.object({ items: z.array(Cancel.ref) }),
+  component: function CancelPlanView({ props }) {
+    const { ds, toast } = useFinance();
+    const money = useMoney();
+    const { runs } = useScreen();
+    const subs = useMemo(() => detectSubscriptions(ds), [ds]);
+    const items = propsOf<{ name: string; steps?: string[]; sourceUrl?: string; runId?: string; tip?: string }>(props.items).filter((i) => i.name);
+    const [ticked, setTicked] = useState<Record<string, boolean>>({});
+    const [done, setDone] = useState<string[]>(() => {
+      try {
+        return JSON.parse(localStorage.getItem("vyra:cancelled") ?? "[]");
+      } catch {
+        return [];
+      }
+    });
+    const markDone = (name: string, on: boolean) => {
+      const next = on ? [...new Set([...done, name])] : done.filter((n) => n !== name);
+      setDone(next);
+      try {
+        localStorage.setItem("vyra:cancelled", JSON.stringify(next));
+      } catch {
+        /* storage unavailable */
+      }
+      if (on) toast(`${name} marked as cancelled`);
+    };
+    const rows = items.map((it) => {
+      const sub = subs.find((s) => s.name.toLowerCase() === it.name.toLowerCase() || s.name.toLowerCase().includes(it.name.toLowerCase()));
+      const run = runs.find((r) => r.runId && r.runId === it.runId);
+      const url = safeUrl(it.sourceUrl);
+      const found = run && url ? urlsIn(run.output).some((u) => u === url || hostOf(u) === hostOf(url)) : null;
+      return { ...it, sub, run, url, found };
+    });
+    const total = rows.reduce((a, r) => a + (r.sub?.amount ?? 0), 0);
+    const saved = rows.filter((r) => done.includes(r.sub?.name ?? r.name)).reduce((a, r) => a + (r.sub?.amount ?? 0), 0);
+    const doneCount = rows.filter((r) => done.includes(r.sub?.name ?? r.name)).length;
+    return (
+      <section className="vi-card vi-span-2">
+        <header className="vi-card-head">
+          <div>
+            <div className="vi-eyebrow">Cancellation checklist</div>
+            <div className="vi-big">
+              {money(total)}<span className="vi-muted">/mo · {money(total * 12, { cents: false })}/yr to win back</span>
+            </div>
+          </div>
+          <div className={`vi-left ${doneCount === rows.length && rows.length ? "ok" : ""}`}>
+            <small>Cancelled {doneCount} of {rows.length}</small>
+            <b>{money(saved)}/mo</b>
+          </div>
+        </header>
+        <div className="vi-cancels">
+          {rows.map((r) => {
+            const key = r.sub?.name ?? r.name;
+            const isDone = done.includes(key);
+            const steps = (Array.isArray(r.steps) ? r.steps : []).filter(Boolean).map(String);
+            return (
+              <div key={r.name} className={`vi-cancel ${isDone ? "is-done" : ""}`}>
+                <div className="vi-cancel-top">
+                  <span className="vi-sub-logo">{r.name[0]}</span>
+                  <span className="vi-sub-main">
+                    <b>{r.sub?.name ?? r.name}</b>
+                    <small>
+                      {r.sub
+                        ? `${money(r.sub.amount)}/mo · next charge ~${fmtDate(nextCharge(r.sub.lastCharge))}, cancel before then`
+                        : "Not found in your recurring charges"}
+                    </small>
+                  </span>
+                  <button type="button" className={`vi-btn ${isDone ? "ghost" : ""}`} onClick={() => markDone(key, !isDone)}>
+                    {isDone ? "Undo" : "Mark cancelled"}
+                  </button>
+                </div>
+                <ol className="vi-steps">
+                  {steps.map((s, i) => {
+                    const id = `${r.name}#${i}`;
+                    return (
+                      <li key={id}>
+                        <label>
+                          <input type="checkbox" checked={isDone || !!ticked[id]} onChange={(e) => setTicked((t) => ({ ...t, [id]: e.target.checked }))} />
+                          <span>{s}</span>
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ol>
+                {r.tip && <div className="vi-cancel-tip">💡 {r.tip}</div>}
+                <div className="vi-cancel-src">
+                  {r.url ? (
+                    <a href={r.url} target="_blank" rel="noopener noreferrer">{hostOf(r.url)} ↗</a>
+                  ) : (
+                    <span>No source link</span>
+                  )}
+                  <span className={r.found === true ? "ok" : "warn"}>
+                    {r.found === true
+                      ? `✓ found via Monid · ${r.run!.providerName ?? r.run!.provider}`
+                      : r.run
+                        ? "⚠ link not in the Monid search results"
+                        : "General steps, not checked against a live source"}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    );
+  },
+});
+
 export const ToolReceipt = defineComponent({
   name: "ToolReceipt",
   description:
@@ -977,6 +1118,7 @@ export const Screen = defineComponent({
         BillSplit.ref,
         BudgetPlanner.ref,
         PriceCompare.ref,
+        CancelPlan.ref,
         ToolReceipt.ref,
         NextSteps.ref,
       ]),

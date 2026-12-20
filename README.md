@@ -4,7 +4,7 @@
 
 [![Watch the 1-minute Vyra demo, with voiceover](docs/demo-poster.png)](https://youtu.be/yPEpHSSsdNQ)
 
-**[Watch the 1-minute demo on YouTube](https://youtu.be/yPEpHSSsdNQ)** (1:08, with voiceover; also as an [MP4 in this repo](docs/vyra-demo.mp4)). It's recorded on the live app at [vyra-nine-xi.vercel.app](https://vyra-nine-xi.vercel.app): a spending map built from one question, tapping into a category, a subscription audit with live savings, and an affordability check with live store prices and a receipt from Monid. AI waits are sped up and marked "Sped up" on screen.
+**[Watch the 1-minute demo on YouTube](https://youtu.be/yPEpHSSsdNQ)**. It's recorded on the live app at [vyra-nine-xi.vercel.app](https://vyra-nine-xi.vercel.app): a spending map built from one question, tapping into a category, a subscription audit with live savings, and an affordability check with live store prices and a receipt from Monid. AI waits are sped up and marked "Sped up" on screen.
 
 Vyra is a personal finance app with no chat bubbles. You ask a money question, and the answer arrives as the right screen for it, streamed with [OpenUI](https://www.openui.com):
 
